@@ -5630,4 +5630,8 @@ export const en: Dict = {
   'chat.record.canceled': "Canceled",
   'chat.record.pending': "Not started",
   'chat.record.unfinished': "Unfinished",
+  'settings.performanceTitle': "Performance & power",
+  'settings.performanceHint': "Reduce background CPU/GPU load without changing your project output.",
+  'settings.backgroundLowerLoad': "Lower resource use when the window is hidden or minimized",
+  'settings.reduceMotion': "Reduce motion effects",
 };

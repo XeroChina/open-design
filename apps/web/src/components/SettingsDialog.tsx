@@ -555,30 +555,6 @@ function codexPathStrings(locale: Locale) {
         `已配置的 Codex 路径启动失败：${configuredPath}。本次测试改用 PATH 中的 Codex CLI：${detectedPath}。建议更新 CODEX_BIN 或清空自定义路径。`,
     };
   }
-  if (locale === 'zh-TW') {
-    return {
-      repairHint: '目前儲存的 Codex 路徑不適合繼續使用。',
-      useDetected: '使用偵測到的 Codex',
-      clearCustom: '清除自訂路徑',
-      configuredSuccess: (path: string) => `本次測試使用的是已設定的 Codex 路徑：${path}。`,
-      invalidFallback: (configuredPath: string, detectedPath: string) =>
-        `已設定的 Codex 路徑無效或不可執行：${configuredPath}。本次測試改用 PATH 中的 Codex CLI：${detectedPath}。建議更新 CODEX_BIN 或清除自訂路徑。`,
-      failedFallback: (configuredPath: string, detectedPath: string) =>
-        `已設定的 Codex 路徑啟動失敗：${configuredPath}。本次測試改用 PATH 中的 Codex CLI：${detectedPath}。建議更新 CODEX_BIN 或清除自訂路徑。`,
-    };
-  }
-  if (locale === 'ja') {
-    return {
-      repairHint: '保存されている Codex のパスは、このテストで使用すべきバイナリではありません。',
-      useDetected: '検出された Codex を使用',
-      clearCustom: 'カスタムパスをクリア',
-      configuredSuccess: (path: string) => `このテストでは設定済みの Codex パスを使用しました：${path}。`,
-      invalidFallback: (configuredPath: string, detectedPath: string) =>
-        `設定された Codex パスが無効か実行できません：${configuredPath}。このテストでは PATH 上の Codex CLI（${detectedPath}）を使用しました。CODEX_BIN を更新するか、カスタムパスをクリアしてください。`,
-      failedFallback: (configuredPath: string, detectedPath: string) =>
-        `設定された Codex パスの起動に失敗しました：${configuredPath}。このテストは PATH 上の Codex CLI（${detectedPath}）で成功しました。CODEX_BIN を更新するか、カスタムパスをクリアしてください。`,
-    };
-  }
   return {
     repairHint: 'The saved Codex path is not the binary this test should keep using.',
     useDetected: 'Use detected Codex',
@@ -1498,6 +1474,58 @@ export function switchApiProtocolConfig(
     },
     protocol,
     nextApiConfig,
+  );
+}
+
+function PerformanceSettings() {
+  const { t } = useI18n();
+  const [lowerLoad, setLowerLoad] = useState(() => {
+    try { return localStorage.getItem('open-design:performance:background') !== '0'; } catch { return true; }
+  });
+  const [reduceMotion, setReduceMotion] = useState(() => {
+    try {
+      const saved = localStorage.getItem('open-design:performance:motion');
+      if (saved === 'off') return true;
+      if (saved === 'on') return false;
+    } catch { /* ignore */ }
+    return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  });
+  const notify = () => {
+    try { window.dispatchEvent(new Event('open-design:performance-change')); } catch { /* ignore */ }
+  };
+  return (
+    <div className="settings-general-block">
+      <div className="settings-general-block-head">
+        <h3>{t('settings.performanceTitle')}</h3>
+        <p className="hint">{t('settings.performanceHint')}</p>
+      </div>
+      <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8 }}>
+        <input
+          type="checkbox"
+          checked={lowerLoad}
+          onChange={(event) => {
+            const next = event.target.checked;
+            setLowerLoad(next);
+            try { localStorage.setItem('open-design:performance:background', next ? '1' : '0'); } catch { /* ignore */ }
+            notify();
+          }}
+        />
+        <span>{t('settings.backgroundLowerLoad')}</span>
+      </label>
+      <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <input
+          type="checkbox"
+          checked={reduceMotion}
+          onChange={(event) => {
+            const next = event.target.checked;
+            setReduceMotion(next);
+            try { localStorage.setItem('open-design:performance:motion', next ? 'off' : 'on'); } catch { /* ignore */ }
+            notify();
+          }}
+        />
+        <span>{t('settings.reduceMotion')}</span>
+      </label>
+    </div>
   );
 }
 
@@ -6023,6 +6051,8 @@ export function SettingsDialog({
                 </div>
               </div>
 
+              <PerformanceSettings />
+
               <div className="settings-general-block">
                 <div className="settings-general-block-head">
                   <h3>{t('settings.systemPrefsTitle')}</h3>
@@ -6116,47 +6146,9 @@ export function SettingsDialog({
                       <div className="settings-about-version-left">
                         <dt>{t('settings.appVersion')}</dt>
                         <span className="settings-about-version-num">{appVersionInfo.version}</span>
-                        <dd
-                          aria-live="polite"
-                          className={`settings-about-update-status settings-about-update-status--${aboutUpdateControl.statusTone}`}
-                        >
-                          {t(aboutUpdateControl.statusKey, aboutUpdateControl.statusVars)}
-                        </dd>
-                      </div>
+                                              </div>
                     </div>
-                    <div className="settings-about-update-actions">
-                      {aboutUpdateControl.primaryLabelKey ? (
-                        <button
-                          type="button"
-                          className={`settings-about-update-button${
-                            aboutUpdateControl.primaryAction === 'download'
-                              || aboutUpdateControl.primaryAction === 'install'
-                              || aboutUpdateControl.primaryAction === 'quit'
-                              ? ' settings-about-update-button--primary'
-                              : ''
-                          }`}
-                          disabled={
-                            aboutUpdateActionBusy
-                            || aboutUpdaterModel.busy
-                            || aboutUpdateControl.primaryAction == null
-                          }
-                          onClick={handleAboutUpdateAction}
-                        >
-                          {aboutUpdateActionBusy
-                            ? t('common.loading')
-                            : t(aboutUpdateControl.primaryLabelKey)}
-                        </button>
-                      ) : null}
-                      {aboutUpdateControl.showReleaseLink ? (
-                        <button
-                          type="button"
-                          className="settings-about-release-link"
-                          onClick={handleOpenReleaseNotes}
-                        >
-                          {t('settings.updateViewReleases')}
-                        </button>
-                      ) : null}
-                    </div>
+                    <div className="settings-about-update-actions" />
                   </div>
                   <div>
                     <dt>{t('settings.appChannel')}</dt>
@@ -6182,6 +6174,7 @@ export function SettingsDialog({
               ) : (
                 <div className="empty-card">{t('settings.versionUnavailable')}</div>
               )}
+              {false ? (
               <div className="settings-about-diagnostics settings-about-silent-updates">
                 <label className="settings-about-toggle">
                   <input
@@ -6251,7 +6244,8 @@ export function SettingsDialog({
                   </span>
                 </label>
               </div>
-              {aboutUpdaterModel.environment === 'desktop'
+              ) : null}
+              {false && aboutUpdaterModel.environment === 'desktop'
                 && aboutUpdaterModel.supported
                 && appVersionInfo?.packaged !== false ? (
                 <div className="settings-about-diagnostics">

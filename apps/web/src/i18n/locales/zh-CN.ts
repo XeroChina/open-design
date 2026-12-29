@@ -6059,4 +6059,8 @@ export const zhCN: Dict = {
   'comment.saveTargetMissing': '评论目标已不存在，请重新选择元素；草稿已保留。',
   'comment.savePreviewNotReady': '预览正在刷新，草稿已保留，请在刷新完成后重试保存。',
   'comment.anchorState.lost': '锚点已丢失',
+  'settings.performanceTitle': '性能与功耗',
+  'settings.performanceHint': '降低后台 CPU/GPU 占用，不改变项目输出质量。',
+  'settings.backgroundLowerLoad': '窗口隐藏或最小化时降低资源占用',
+  'settings.reduceMotion': '减少动态效果',
 };

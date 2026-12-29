@@ -1001,6 +1001,36 @@ function AppInner() {
   const { t, locale } = useI18n();
   const [amrWebOpenFailed, setAmrWebOpenFailed] = useState(false);
   useEffect(() => { const listener = () => setAmrWebOpenFailed(true); window.addEventListener('amr-web-intent-error', listener); return () => window.removeEventListener('amr-web-intent-error', listener); }, []);
+  useEffect(() => {
+    const root = document.documentElement;
+    const motionQuery = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+    const apply = () => {
+      let lowerLoad = true;
+      let savedMotion = 'system';
+      try {
+        lowerLoad = localStorage.getItem('open-design:performance:background') !== '0';
+        savedMotion = localStorage.getItem('open-design:performance:motion') ?? 'system';
+      } catch { /* ignore */ }
+      root.dataset.odHidden = lowerLoad && document.visibilityState === 'hidden' ? 'true' : 'false';
+      const reduced = savedMotion === 'off' || (savedMotion !== 'on' && Boolean(motionQuery?.matches));
+      root.dataset.odReduceMotion = reduced ? 'true' : 'false';
+    };
+    apply();
+    document.addEventListener('visibilitychange', apply);
+    window.addEventListener('focus', apply);
+    window.addEventListener('blur', apply);
+    window.addEventListener('open-design:performance-change', apply);
+    window.addEventListener('storage', apply);
+    motionQuery?.addEventListener?.('change', apply);
+    return () => {
+      document.removeEventListener('visibilitychange', apply);
+      window.removeEventListener('focus', apply);
+      window.removeEventListener('blur', apply);
+      window.removeEventListener('open-design:performance-change', apply);
+      window.removeEventListener('storage', apply);
+      motionQuery?.removeEventListener?.('change', apply);
+    };
+  }, []);
   const iframeKeepAlivePool = useIframeKeepAlivePool();
   const clientType = useMemo(() => detectClientType(), []);
   const hostPlatform = useMemo(() => getOpenDesignHost()?.client.platform, []);
@@ -6293,13 +6323,7 @@ function AppInner() {
             workspaceQuotaStatus={amrLoginStatus}
             onOpenSettings={openSettings}
             onSignedOut={handleActiveCloudSignOut}
-            updaterSlot={
-              <UpdaterPopup
-                allowSilentUpdates={config.allowSilentUpdates}
-                silentUpdatePreferenceReady={daemonAppConfigReady}
-                onAllowSilentUpdatesChange={handleSilentUpdatePreferenceChange}
-              />
-            }
+            updaterSlot={null}
             workspaceContextOverride={
               activeProject?.workspaceId
                 ? activeProjectWorkspaceContext

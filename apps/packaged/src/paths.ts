@@ -101,7 +101,11 @@ export function resolvePackagedNamespacePaths(
 ): PackagedNamespacePaths {
   const normalizedNamespace = normalizeNamespace(namespace);
   const namespaceRoot = join(config.namespaceBaseRoot, normalizedNamespace);
-  const dataRoot = resolvePackagedDataRoot(config, normalizedNamespace, env);
+  // Portable mode is authoritative: external OD_DATA_DIR overrides must never
+  // pull user data outside the copy's Data directory.
+  const dataRoot = config.portableRoot != null
+    ? join(namespaceRoot, "data")
+    : resolvePackagedDataRoot(config, normalizedNamespace, env);
   // Channel root = parent of the `namespaces/` directory. With the default
   // packaged layout this resolves to `<electronApp.userData>` — e.g.
   // `~/Library/Application Support/Open Design Prerelease/` on mac. Custom

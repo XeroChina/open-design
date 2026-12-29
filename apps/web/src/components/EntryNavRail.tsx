@@ -1822,15 +1822,8 @@ export function WorkspaceTopRightAccountCluster({
         ? null
         : amrAccountPlan,
   });
-  const deepSeekCampaignAudience = resolveDeepSeekV4FlashCampaignAudience({
-    plan: campaignPlan,
-    loggedIn: amrLoggedIn,
-    now: deepSeekCampaignVisibility.now,
-  });
-  const campaignAudience =
-    deepSeekCampaignAudience === 'unknown'
-      ? null
-      : deepSeekCampaignAudience;
+  // Promotional/campaign pills are intentionally disabled in this fork.
+  const campaignAudience = null;
   return (
     <EntryTopRightCluster
       amrProfile={amrProfile}
@@ -1899,6 +1892,18 @@ function XMark({ size }: { size: number }) {
  * still explains itself without a label beside it.
  */
 function RailSocialRow({
+  page,
+  dimensions,
+}: {
+  page: TrackingWorkspacePage;
+  dimensions: ReturnType<typeof workspaceAnalyticsDimensions>;
+}) {
+  return null;
+}
+
+// Kept as a separate helper so existing placement calls stay stable; this fork
+// removes the outbound community and social promotion row from the rail.
+function UnusedRailSocialRowBody({
   page,
   dimensions,
 }: {

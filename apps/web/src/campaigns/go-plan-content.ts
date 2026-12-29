@@ -32,7 +32,7 @@ const english: GoPlanCampaignCopy = {
   workbenchBadgeAria: 'The new Go Plan, ¥5 for the first month, unlimited model usage — view Pricing',
 };
 
-const localized: Record<Locale, GoPlanCampaignCopy> = {
+const localized: Record<string, GoPlanCampaignCopy> = {
   en: english,
   id: {
     eyebrow: 'PAKET BARU · PENAWARAN PELUNCURAN',
@@ -307,5 +307,5 @@ const localized: Record<Locale, GoPlanCampaignCopy> = {
 };
 
 export function getGoPlanCampaignCopy(locale: Locale): GoPlanCampaignCopy {
-  return localized[locale];
+  return localized[locale] ?? english;
 }

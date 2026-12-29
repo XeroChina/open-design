@@ -190,6 +190,7 @@ async function runElectronBuilderRaw(
     // the rename to `${PRODUCT_NAME}.exe` fail with ENOENT. The mac builder
     // already relies on electron-builder's own download and is the only
     // platform that stayed green through this regression.
+    electronLanguages: ["en-US", "zh-CN"],
     electronVersion: config.electronVersion,
     executableName: PRODUCT_NAME,
     extraMetadata: {

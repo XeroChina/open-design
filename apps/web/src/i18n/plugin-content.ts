@@ -473,7 +473,6 @@ export function localizePluginInputLabel(locale: Locale, field: InputFieldSpec):
   if (translated) return translated;
   const label = field.label ?? field.name;
   if (locale === 'zh-CN') return ZH_INPUT_LABELS[label] ?? label;
-  if (locale === 'ja') return JA_INPUT_LABELS[label] ?? label;
   return label;
 }
 
@@ -486,9 +485,6 @@ export function localizePluginPlaceholder(
   if (locale === 'zh-CN') {
     return ZH_PLACEHOLDERS[placeholder] ?? ZH_DISPLAY_VALUES[placeholder] ?? placeholder;
   }
-  if (locale === 'ja') {
-    return JA_PLACEHOLDERS[placeholder] ?? JA_DISPLAY_VALUES[placeholder] ?? placeholder;
-  }
   return placeholder;
 }
 
@@ -496,7 +492,6 @@ export function localizePluginDisplayValue(locale: Locale, value: unknown): stri
   if (value === undefined || value === null) return '';
   const text = String(value);
   if (locale === 'zh-CN') return ZH_DISPLAY_VALUES[text] ?? text;
-  if (locale === 'ja') return JA_DISPLAY_VALUES[text] ?? text;
   return text;
 }
 
@@ -505,12 +500,9 @@ export function localizePluginChrome(
   key: PluginChromeKey,
   vars: Record<string, string | number> = {},
 ): string {
-  const phrase =
-    locale === 'zh-CN'
-      ? ZH_PLUGIN_CHROME[key] ?? EN_PLUGIN_CHROME[key]
-      : locale === 'ja'
-        ? JA_PLUGIN_CHROME[key] ?? EN_PLUGIN_CHROME[key]
-        : EN_PLUGIN_CHROME[key];
+  const phrase = locale === 'zh-CN'
+    ? ZH_PLUGIN_CHROME[key] ?? EN_PLUGIN_CHROME[key]
+    : EN_PLUGIN_CHROME[key];
   return phrase.replace(/\{(\w+)\}/g, (match, name) =>
     Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : match,
   );

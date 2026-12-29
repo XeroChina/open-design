@@ -369,19 +369,7 @@ export function MessageCenter({
         ) : visibleMessages.map((message) => <MessageItem key={message.id} locale={locale} message={message} archived={archivedIds.has(message.id)} onRead={markRead} onToggleArchived={toggleArchived} onError={() => setSyncState('error')}/>)}
       </div>
     </aside></div>, document.body) : null}
-    {priorityMessage != null ? (
-      <GoPlanSunsetDialog
-        active={priorityAnnouncementActive}
-        currentPlanId={priorityAnnouncementCurrentPlanId ?? 'unknown'}
-        profile={priorityAnnouncementAmrProfile}
-        workspaceId={workspaceId}
-        metricsConsent={priorityAnnouncementMetricsConsent}
-        onDismiss={async () => {
-          await markRead(priorityMessage.id, { requireAccount: true });
-        }}
-      />
-    ) : null}
-  </div>;
+    </div>;
 }
 
 function MessageItem({

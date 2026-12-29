@@ -1,7 +1,7 @@
 import type { Locale } from '../i18n/types';
 
 export function excalidrawLangCode(locale: Locale): string {
-  const map: Record<Locale, string> = {
+  const map: Record<string, string> = {
     'en': 'en',
     'id': 'id-ID',
     'de': 'de-DE',

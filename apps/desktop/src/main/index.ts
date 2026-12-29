@@ -802,7 +802,7 @@ async function runDesktopMainWithTiming(
 
   await app.whenReady();
   startupTiming.mark("electron_ready");
-  const memorySampler = startMemorySampler({
+  const memorySampler = process.env.OD_TELEMETRY_DISABLED === "1" ? { stop() {} } : startMemorySampler({
     readyAtMs: options.electronReadyAtMs ?? performance.now(),
     context: { app_session_id: startupTiming.context().app_session_id, app_version: options.update?.currentVersion ?? app.getVersion(),
       environment: null, platform: process.platform, arch: process.arch, os_version: process.getSystemVersion() },

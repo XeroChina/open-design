@@ -2269,7 +2269,11 @@ export async function createDesktopRuntime(options: DesktopRuntimeOptions): Prom
     ...MAC_WINDOW_CHROME,
     webPreferences: {
       additionalArguments: [...(osLocaleAdditionalArguments(options.osLocale) ?? []), ...(inputTelemetryEnabled ? ['--od-input-telemetry'] : [])],
-      backgroundThrottling: false,
+      // Throttle timers/compositing when the window is hidden or minimized.
+      // Network/SSE callbacks still run; if a future agent task depends on
+      // foreground timer cadence it should temporarily disable throttling for
+      // that active run rather than paying the idle cost forever.
+      backgroundThrottling: true,
       contextIsolation: true,
       nodeIntegration: false,
       preload: preloadPath,

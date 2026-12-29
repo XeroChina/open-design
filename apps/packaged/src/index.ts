@@ -115,13 +115,19 @@ async function reportPackagedLaunch(event: Parameters<typeof reportLaunchEvent>[
   if (startupTelemetryContext) await reportLaunchEvent({ ...startupTelemetryContext, event, properties });
 }
 
-function applyPackagedUpdaterEnv(updateMetadataUrl: string | null): void {
-  if (updateMetadataUrl == null) return;
-  if (process.env.OD_UPDATE_METADATA_URL != null && process.env.OD_UPDATE_METADATA_URL.length > 0) return;
-  process.env.OD_UPDATE_METADATA_URL = updateMetadataUrl;
+function disablePackagedUpdater(): void {
+  // This fork never checks for or applies upstream updates. Enforce the gate
+  // in-process as well so manually launched binaries cannot re-enable it via
+  // inherited environment variables.
+  process.env.OD_UPDATE_ENABLED = "0";
+  process.env.OD_UPDATE_AUTO_CHECK = "0";
+  process.env.OD_UPDATE_AUTO_DOWNLOAD = "0";
+  delete process.env.OD_UPDATE_METADATA_URL;
+  process.env.OD_TELEMETRY_DISABLED = "1";
 }
 
 async function main(): Promise<void> {
+  disablePackagedUpdater();
   const config = await readPackagedConfig();
   const headlessRequest = parsePackagedHeadlessRequest(process.argv.slice(1));
 
@@ -349,10 +355,7 @@ async function main(): Promise<void> {
     platform: process.platform,
   });
   applyPackagedElectronPathOverrides(paths);
-  // The shared beta feed can replace the entire outer with an unbound build.
-  // Use the existing updater gate for this fixed-environment dogfood package.
-  if (activeConfig.amrEndpointBinding) process.env.OD_UPDATE_ENABLED = "0";
-  applyPackagedUpdaterEnv(activeConfig.updateMetadataUrl);
+  disablePackagedUpdater();
   let pendingDesktopIntent = false;
   let restoreDeferredDesktop: (() => void) | null = null;
   const requestDeferredDesktop = () => {
@@ -504,7 +507,7 @@ const electronReadyAtMs = performance.now();
       registerDesktopAuthWithDaemon(client, secret, { ...authOptions, logger: packagedLogger }),
     windowTitle: resolvePackagedWindowTitle(activeConfig),
     inviteProtocolClientPath:
-      process.platform === "win32" ? launcherRuntime.installedLaunchPath : null,
+      process.platform === "win32" && activeConfig.portableRoot == null ? launcherRuntime.installedLaunchPath : null,
     async onExternalShow() {
       await retireObsoleteInstalledOuter();
     },
@@ -512,12 +515,14 @@ const electronReadyAtMs = performance.now();
       void confirmPackagedLauncherRuntime(launcherRuntime).catch((error: unknown) => {
         packagedLogger?.warn("failed to confirm packaged launcher runtime", { error });
       });
-      void syncWindowsUninstallDisplayVersion({
-        namespace,
-        version: launcherRuntime.config.appVersion,
-      }).catch((error: unknown) => {
-        packagedLogger?.warn("failed to sync Windows uninstall registry version", { error });
-      });
+      if (activeConfig.portableRoot == null) {
+        void syncWindowsUninstallDisplayVersion({
+          namespace,
+          version: launcherRuntime.config.appVersion,
+        }).catch((error: unknown) => {
+          packagedLogger?.warn("failed to sync Windows uninstall registry version", { error });
+        });
+      }
       secondInstanceHandoff.attach({
         dispatchDeeplink: controls.dispatchInviteDeeplink,
         show: controls.show,

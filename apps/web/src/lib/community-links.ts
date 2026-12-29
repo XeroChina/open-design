@@ -9,5 +9,5 @@ const DISCORD_COMMUNITY = { platform: 'discord', href: COMMUNITY_DISCORD_URL } a
 
 /** Community entry points follow the active UI language, including live changes. */
 export function communityForLocale(locale: Locale) {
-  return locale === 'zh-CN' || locale === 'zh-TW' ? FEISHU_COMMUNITY : DISCORD_COMMUNITY;
+  return locale === 'zh-CN' ? FEISHU_COMMUNITY : DISCORD_COMMUNITY;
 }

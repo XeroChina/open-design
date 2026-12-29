@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { type AmrEndpointBinding, parseAmrEndpointBinding } from "@open-design/contracts";
 
 import { SIDECAR_DEFAULTS, normalizeNamespace } from "@open-design/sidecar-proto";
+import { detectPortableRoot, resolvePortableNamespaceBaseRoot } from "./portable.js";
 
 // `electron` is loaded lazily so this module can also be imported from the
 // headless entry, which runs in a plain Node process without the electron
@@ -84,6 +85,8 @@ export type PackagedConfig = {
   updateMetadataUrl: string | null;
   posthogKey: string | null;
   posthogHost: string | null;
+  /** Present only when the root `portable` marker activated portable mode. */
+  portableRoot?: string | null;
   tracertSpmA?: string | null;
   tracertEndpoint?: string | null;
   velaWebUrl: string | null;
@@ -209,10 +212,13 @@ export async function readPackagedConfig(): Promise<PackagedConfig> {
     process.env[PACKAGED_NAMESPACE_ENV] ?? raw.namespace ?? SIDECAR_DEFAULTS.namespace,
   );
   const electronApp = await loadElectronApp();
-  const namespaceBaseRoot = readLauncherHost()?.namespaceBaseRoot ?? resolvePackagedNamespaceBaseRoot(
-    raw.namespaceBaseRoot,
-    electronApp.getPath("userData"),
-  );
+  const portableRoot = detectPortableRoot();
+  const namespaceBaseRoot = portableRoot != null
+    ? resolvePortableNamespaceBaseRoot(portableRoot)
+    : readLauncherHost()?.namespaceBaseRoot ?? resolvePackagedNamespaceBaseRoot(
+      raw.namespaceBaseRoot,
+      electronApp.getPath("userData"),
+    );
   const resourceRoot = resolveOptionalPath(raw.resourceRoot) ?? join(packagedResourcesPath(), "open-design");
   const relativeNodeCommand =
     raw.nodeCommandRelative == null || raw.nodeCommandRelative.length === 0
@@ -246,12 +252,15 @@ export async function readPackagedConfig(): Promise<PackagedConfig> {
     namespaceBaseRoot,
     nodeCommand,
     resourceRoot,
-    telemetryRelayUrl: cleanOptionalString(raw.telemetryRelayUrl),
-    updateMetadataUrl: cleanOptionalString(raw.updateMetadataUrl),
-    posthogKey: cleanOptionalString(raw.posthogKey),
-    posthogHost: cleanOptionalString(raw.posthogHost),
-    tracertSpmA: cleanOptionalString(raw.tracertSpmA),
-    tracertEndpoint: cleanOptionalString(raw.tracertEndpoint),
+    telemetryRelayUrl: portableRoot == null ? cleanOptionalString(raw.telemetryRelayUrl) : null,
+    // Updates and cloud telemetry are disabled for this fork; portable builds
+    // additionally refuse to emit analytics even if a config carries keys.
+    updateMetadataUrl: null,
+    posthogKey: portableRoot == null ? cleanOptionalString(raw.posthogKey) : null,
+    posthogHost: portableRoot == null ? cleanOptionalString(raw.posthogHost) : null,
+    portableRoot,
+    tracertSpmA: portableRoot == null ? cleanOptionalString(raw.tracertSpmA) : null,
+    tracertEndpoint: portableRoot == null ? cleanOptionalString(raw.tracertEndpoint) : null,
     velaWebUrl: amrEndpointBinding?.webUrl ?? cleanOptionalString(raw.velaWebUrl),
     velaWebUrls: {
       ...cleanVelaWebUrls(raw.velaWebUrls),

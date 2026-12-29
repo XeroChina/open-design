@@ -1,0 +1,28 @@
+#include <winver.h>
+
+1 ICON "..\\resources\\win\\icon.ico"
+
+1 VERSIONINFO
+FILEVERSION 0,27,4,0
+PRODUCTVERSION 0,27,4,0
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "Open Design (custom portable build)"
+      VALUE "FileDescription", "Open Design portable launcher"
+      VALUE "FileVersion", "0.27.4"
+      VALUE "InternalName", "Open Design Launcher"
+      VALUE "OriginalFilename", "Open Design.exe"
+      VALUE "ProductName", "Open Design"
+      VALUE "ProductVersion", "0.27.4"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 1200
+  END
+END

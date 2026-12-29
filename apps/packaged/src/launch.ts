@@ -1,6 +1,6 @@
 import { access, mkdir, stat } from "node:fs/promises";
 import { constants as fsConstants } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { userInfo } from "node:os";
 
 import { app } from "electron";
@@ -110,6 +110,7 @@ export async function ensurePackagedNamespacePaths(
     mkdir(paths.updateRoot, { recursive: true }),
     mkdir(paths.electronUserDataRoot, { recursive: true }),
     mkdir(paths.electronSessionDataRoot, { recursive: true }),
+    mkdir(join(paths.electronUserDataRoot, "crashDumps"), { recursive: true }),
   ]);
 }
 
@@ -128,6 +129,7 @@ export function applyPackagedElectronPathOverrides(
   app.setPath("userData", paths.electronUserDataRoot);
   app.setPath("sessionData", paths.electronSessionDataRoot);
   app.setPath("logs", paths.desktopLogsRoot);
+  app.setPath("crashDumps", join(paths.electronUserDataRoot, "crashDumps"));
 }
 
 export function claimPackagedSingleInstanceLock(

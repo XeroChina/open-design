@@ -85,11 +85,7 @@ export function ByokKeyField({
             ref={inputRef}
             aria-label={labels.apiKey}
             type={showApiKey ? 'text' : 'password'}
-            placeholder={
-              resolvedLocale === 'ja'
-                ? JA_API_KEY_PLACEHOLDERS[apiProtocol]
-                : API_KEY_PLACEHOLDERS[apiProtocol]
-            }
+            placeholder={API_KEY_PLACEHOLDERS[apiProtocol]}
             value={apiKey}
             aria-invalid={showApiKeyInvalid || undefined}
             onChange={(e) => handleChange(e.target.value)}

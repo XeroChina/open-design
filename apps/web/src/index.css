@@ -33,3 +33,30 @@
 @import './styles/modal-window-drag.css';
 @import './styles/entrance.css';
 @import './styles/home/plugin-marketplace-demo.css';
+
+/* Open Design portable performance mode: pause decorative/layout-heavy work
+   while the window is minimized, hidden, or occluded. Application logic and
+   network requests keep running so active agent tasks still complete. */
+html[data-od-hidden="true"] *,
+html[data-od-hidden="true"] *::before,
+html[data-od-hidden="true"] *::after {
+  animation-play-state: paused !important;
+  transition: none !important;
+}
+html[data-od-hidden="true"] iframe,
+html[data-od-hidden="true"] video,
+html[data-od-hidden="true"] canvas {
+  visibility: hidden !important;
+}
+html[data-od-hidden="true"] .preview-frame,
+html[data-od-hidden="true"] .design-preview {
+  pointer-events: none !important;
+}
+html[data-od-reduce-motion="true"] *,
+html[data-od-reduce-motion="true"] *::before,
+html[data-od-reduce-motion="true"] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}

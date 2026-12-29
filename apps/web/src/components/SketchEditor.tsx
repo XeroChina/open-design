@@ -909,7 +909,6 @@ const ZH_TW_SKETCH_TEXT_OVERRIDES: Record<string, string> = {
 
 function sketchTextOverrides(locale: Locale): Record<string, string> | null {
   if (locale === 'zh-CN') return ZH_CN_SKETCH_TEXT_OVERRIDES;
-  if (locale === 'zh-TW') return ZH_TW_SKETCH_TEXT_OVERRIDES;
   return null;
 }
 

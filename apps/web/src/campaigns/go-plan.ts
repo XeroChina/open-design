@@ -11,7 +11,7 @@ export const GO_PLAN_CAMPAIGN = {
 
 export const GO_PLAN_PRICING_URL = 'https://open-design.ai/pricing/';
 
-const LANDING_LOCALE_BY_APP_LOCALE: Record<Locale, string> = {
+const LANDING_LOCALE_BY_APP_LOCALE: Record<string, string> = {
   en: 'en',
   id: 'en',
   de: 'de',
@@ -34,7 +34,7 @@ const LANDING_LOCALE_BY_APP_LOCALE: Record<Locale, string> = {
 };
 
 export function goPlanPricingUrl(locale: Locale): string {
-  const landingLocale = LANDING_LOCALE_BY_APP_LOCALE[locale];
+  const landingLocale = LANDING_LOCALE_BY_APP_LOCALE[locale] ?? 'en';
   const path = landingLocale === 'en' ? '/pricing/' : `/${landingLocale}/pricing/`;
   const url = new URL(path, GO_PLAN_PRICING_URL);
   url.searchParams.set('od_locale', landingLocale);

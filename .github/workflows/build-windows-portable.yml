@@ -1,0 +1,64 @@
+name: Build Windows x64 Portable
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows-x64-portable:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6.0.2
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+        with:
+          version: 10.33.2
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build native portable launcher
+        shell: pwsh
+        run: ./tools/pack/win-launcher/build.ps1
+
+      - name: Build Windows x64 portable ZIP
+        id: build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $toolsPackDir = Join-Path $env:RUNNER_TEMP "tools-pack"
+          $buildJsonPath = Join-Path $env:RUNNER_TEMP "windows-portable-build.json"
+          $buildOutput = pnpm.cmd exec tools-pack win build --dir $toolsPackDir --to zip --json
+          if ($LASTEXITCODE -ne 0) { throw "tools-pack win build exited with code $LASTEXITCODE" }
+          $buildOutput | Set-Content -Path $buildJsonPath -Encoding utf8
+          $build = $buildOutput | ConvertFrom-Json
+          if ([string]::IsNullOrWhiteSpace($build.portableZipPath) -or -not (Test-Path -LiteralPath $build.portableZipPath)) {
+            throw "Portable ZIP was not produced: $($build.portableZipPath)"
+          }
+          $artifactDir = Join-Path $env:RUNNER_TEMP "portable-artifact"
+          New-Item -ItemType Directory -Force -Path $artifactDir | Out-Null
+          $artifactZip = Join-Path $artifactDir "OpenDesign-Windows-x64-Portable.zip"
+          Copy-Item -LiteralPath $build.portableZipPath -Destination $artifactZip -Force
+          "zip_path=$artifactZip" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Get-Item -LiteralPath $artifactZip | Select-Object FullName, Length
+
+      - name: Upload portable artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: OpenDesign-Windows-x64-Portable
+          path: ${{ steps.build.outputs.zip_path }}
+          if-no-files-found: error
+          retention-days: 14
