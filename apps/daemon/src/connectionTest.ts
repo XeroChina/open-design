@@ -52,6 +52,8 @@ import {
   normalizeDeepSeekHarnessFailure,
   probeAgentAuthStatus,
 } from './runtimes/auth.js';
+import { agentCapabilities } from './runtimes/capabilities.js';
+import { probeOpenCodeCapabilities } from './runtimes/opencode-permissions.js';
 import { loadMmdRouteLaunchEnv } from './runtimes/mmd-routes.js';
 import {
   buildLegacyMaxTokensParam,
@@ -2579,6 +2581,26 @@ async function testAgentConnectionInternal(
     if (input.agentId === 'opencode' || input.agentId === 'mimo') {
       if (input.agentId === 'opencode') await prepareOpenCodeConnectionTestCwd(tempDir);
     }
+    const previousOpenCodeCapabilities = input.agentId === 'opencode'
+      ? agentCapabilities.get('opencode')
+      : undefined;
+    let overrodeOpenCodeCapabilities = false;
+    if (input.agentId === 'opencode' && executableResolution.launchPath) {
+      const probeEnv = applyAgentLaunchEnv(
+        {
+          ...process.env,
+          ...(def.env || {}),
+          ...configuredAgentEnv,
+        },
+        executableResolution,
+      );
+      const capabilities = await probeOpenCodeCapabilities(
+        executableResolution.launchPath,
+        probeEnv,
+      );
+      agentCapabilities.set('opencode', capabilities);
+      overrodeOpenCodeCapabilities = true;
+    }
     let args: string[];
     try {
       promptFile = await preparePromptFileForAgent(def, SMOKE_PROMPT, 'connection-test');
@@ -2610,7 +2632,17 @@ async function testAgentConnectionInternal(
       // fail on unrelated user-installed OpenCode plugins. `opencode run
       // --pure` keeps the smoke test isolated while regular chat runs retain
       // the user's full plugin environment.
-      if ((input.agentId === 'opencode' || input.agentId === 'mimo') && !args.includes('--pure')) {
+      if (input.agentId === 'opencode') {
+        const openCodeCaps = agentCapabilities.get('opencode');
+        if (openCodeCaps?.standaloneServer) {
+          // OpenCode 2.x replaced --pure with --standalone and dropped --dir.
+          if (!args.includes('--standalone')) args.push('--standalone');
+        } else if (openCodeCaps?.purePlugins !== false && !args.includes('--pure')) {
+          // Legacy OpenCode 1.x (and probes without a readable help page) keep
+          // the smoke test isolated from user-installed plugins.
+          args.push('--pure');
+        }
+      } else if (input.agentId === 'mimo' && !args.includes('--pure')) {
         args.push('--pure');
       }
       if ((input.agentId === 'opencode' || input.agentId === 'mimo') && !args.includes('--title')) {
@@ -2631,6 +2663,14 @@ async function testAgentConnectionInternal(
         detail: redactSecrets(detail),
         diagnostics: buildDiagnostics(),
       };
+    } finally {
+      if (overrodeOpenCodeCapabilities) {
+        if (previousOpenCodeCapabilities) {
+          agentCapabilities.set('opencode', previousOpenCodeCapabilities);
+        } else {
+          agentCapabilities.delete('opencode');
+        }
+      }
     }
     const stdinMode =
       def.promptViaStdin || def.streamFormat === 'acp-json-rpc' || def.streamFormat === 'dsh-profile-jsonl'

@@ -15,6 +15,10 @@ describe('byok-opencode runtime config', () => {
     expect(byokOpenCodeAgentDef.helpArgs).toEqual(['run', '--help']);
     expect(byokOpenCodeAgentDef.capabilityFlags).toEqual({
       '--dangerously-skip-permissions': 'skipPermissions',
+      '--auto': 'autoApprove',
+      '--dir': 'workspaceDir',
+      '--pure': 'purePlugins',
+      '--standalone': 'standaloneServer',
     });
     expect(byokOpenCodeAgentDef.buildArgs('', [], [], {})).toEqual([
       'run',
@@ -29,6 +33,24 @@ describe('byok-opencode runtime config', () => {
         '--format',
         'json',
         '--dangerously-skip-permissions',
+        '-m',
+        'open-design-byok/gpt-5.5',
+      ]);
+    } finally {
+      agentCapabilities.delete('byok-opencode');
+    }
+
+    agentCapabilities.set('byok-opencode', {
+      standaloneServer: true,
+      autoApprove: true,
+    });
+    try {
+      expect(byokOpenCodeAgentDef.buildArgs('', [], [], { model: 'gpt-5.5' }, { cwd: '/projects/p1' })).toEqual([
+        'run',
+        '--format',
+        'json',
+        '--standalone',
+        '--auto',
         '-m',
         'open-design-byok/gpt-5.5',
       ]);

@@ -1,4 +1,3 @@
-import { ReferralEntry } from './ReferralEntry';
 import { openExternalUrl } from "../providers/registry";
 import { CodingPlanUsage } from './CodingPlanUsage';
 import { WorkspaceQuotaPopover } from './WorkspaceQuotaPopover';
@@ -1348,7 +1347,7 @@ export function EntryTopRightCluster({
   // billing card under it); what it SAYS follows the zero-balance ruling
   // above — a subscriber at $0.00 keeps the plan wordmark and drops the
   // number, so the card stays reachable without a permanent zero next to it.
-  const showCreditsPill = Boolean(context || billing || balanceLabel);
+  const showCreditsPill = false;
 
   function trackAccountAction(element: AccountMenuClickProps['element']) {
     trackAccountMenuClick(analytics.track, {
@@ -1378,7 +1377,7 @@ export function EntryTopRightCluster({
   // an update reminder parked in a hidden column is no reminder.
   const accountInRail = Boolean(context && accountHost);
   const updaterInRail = accountInRail && !railAutoCollapsed;
-  const clusterVisible = Boolean(leadingSlot || inviteSlot || context || updaterControlVisible);
+  const clusterVisible = false;
   const updaterHostVisible = !updaterInRail && Boolean(context || updaterControlVisible);
 
   return (
@@ -2642,7 +2641,7 @@ export function EntryNavRail({
             the account module into. `display: contents` keeps the account
             dock itself a flex child of this group, so its own `order: 99` +
             `margin-top: auto` still push it below the nav items. */}
-        {isHome && !referralCompact ? <ReferralEntry /> : null}
+        {null}
         {context ? <div ref={setAccountHost} className="entry-nav-rail__account-host" /> : null}
       </div>
       {/* Signed in, the social links ride the account dock above the identity

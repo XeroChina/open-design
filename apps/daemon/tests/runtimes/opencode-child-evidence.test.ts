@@ -23,6 +23,7 @@ import {
   type OpenCodeTaskTerminalCandidate,
 } from '../../src/runtimes/opencode-child-evidence.js';
 import { createJsonEventStreamHandler } from '../../src/runtimes/json-event-stream.js';
+import { agentCapabilities } from '../../src/runtimes/capabilities.js';
 
 const execAgentFileMock = vi.hoisted(() => vi.fn());
 vi.mock('../../src/runtimes/invocation.js', () => ({
@@ -834,6 +835,35 @@ describe('native OpenCode child evidence', () => {
       candidates: [candidate!],
       loadSanitizedExport: load,
     })).resolves.toEqual([]);
+  });
+
+  it('omits removed --pure flag when exporting from OpenCode v2', async () => {
+    const data = fixture();
+    execAgentFileMock.mockClear();
+    execAgentFileMock.mockResolvedValue({
+      stdout: JSON.stringify(data.sanitizedChildExport),
+      stderr: 'Exporting session: ses_child_synthetic',
+    });
+    agentCapabilities.set('opencode', {
+      standaloneServer: true,
+      purePlugins: false,
+    });
+    try {
+      const load = createOpenCodeSanitizedExportLoader({
+        launchPath: '/opt/open-design/opencode',
+        env: { XDG_DATA_HOME: '/run/od/share' },
+      });
+      await expect(load('ses_child_synthetic')).resolves.toMatchObject({
+        info: { id: 'ses_child_synthetic' },
+      });
+      expect(execAgentFileMock).toHaveBeenCalledWith(
+        '/opt/open-design/opencode',
+        ['session', 'export', 'ses_child_synthetic', '--sanitize'],
+        expect.objectContaining({ env: { XDG_DATA_HOME: '/run/od/share' } }),
+      );
+    } finally {
+      agentCapabilities.delete('opencode');
+    }
   });
 
   it('labels the fixture contract-only so it cannot become production evidence', () => {

@@ -3908,6 +3908,10 @@ process.exit(1);
         `
 const fs = require('node:fs');
 const args = process.argv.slice(2);
+if (args[0] === 'run' && args.includes('--help')) {
+  console.log('--dir --pure --format --title --model');
+  process.exit(0);
+}
 if (args[0] === 'models') {
   console.log('github-copilot/gpt-4o');
   process.exit(0);
@@ -3958,6 +3962,75 @@ process.stdin.on('end', () => {
             '-m',
             'github-copilot/gpt-4o',
             '--pure',
+            '--title',
+            'Connection test',
+          ]);
+          await expect(fsp.readFile(stdinFile, 'utf8')).resolves.toBe('Reply with only: ok');
+        },
+      );
+    } finally {
+      await fsp.rm(markerDir, { recursive: true, force: true });
+    }
+  });
+
+  it('launches OpenCode v2 connection tests with --standalone/--auto and without removed flags', async () => {
+    const markerDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'od-opencode-v2-argv-'));
+    const argvFile = path.join(markerDir, 'argv.json');
+    const stdinFile = path.join(markerDir, 'stdin.txt');
+    try {
+      await withFakeOpenCode(
+        `
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+if (args[0] === 'run' && args.includes('--help')) {
+  console.log('--continue --session --model --format --title --auto --standalone --server');
+  process.exit(0);
+}
+if (args[0] === 'models') {
+  console.log('github-copilot/gpt-4o');
+  process.exit(0);
+}
+fs.writeFileSync(${JSON.stringify(argvFile)}, JSON.stringify(args));
+let stdin = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (chunk) => { stdin += chunk; });
+process.stdin.on('end', () => {
+  fs.writeFileSync(${JSON.stringify(stdinFile)}, stdin);
+  if (args.includes('--dir') || args.includes('--pure')) {
+    console.error('Unrecognized flag');
+    process.exit(1);
+    return;
+  }
+  console.log(JSON.stringify({ type: 'text', part: { text: 'ok' } }));
+});
+`,
+        async () => {
+          const res = await realFetch(`${baseUrl}/api/test/connection`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              mode: 'agent',
+              agentId: 'opencode',
+              model: 'github-copilot/gpt-4o',
+            }),
+          });
+          expect(res.status).toBe(200);
+          await expect(res.json()).resolves.toMatchObject({
+            ok: true,
+            kind: 'success',
+            agentName: 'OpenCode',
+            model: 'github-copilot/gpt-4o',
+            sample: 'ok',
+          });
+          const argv = JSON.parse(await fsp.readFile(argvFile, 'utf8')) as string[];
+          expect(argv).toEqual([
+            'run',
+            '--format',
+            'json',
+            '--standalone',
+            '--auto',
+            '-m',
+            'github-copilot/gpt-4o',
             '--title',
             'Connection test',
           ]);

@@ -2,7 +2,9 @@ import { DEFAULT_MODEL_OPTION } from './shared.js';
 import {
   OPENCODE_PERMISSION_CAPABILITY,
   appendOpenCodePermissionBypass,
+  appendOpenCodeStandalone,
   appendOpenCodeWorkspaceDir,
+  isOpenCodeV2,
 } from '../opencode-permissions.js';
 import { getRememberedLiveModels } from '../models.js';
 import type { RuntimeAgentDef, RuntimeModelOption } from '../types.js';
@@ -141,8 +143,9 @@ export const opencodeAgentDef = {
         '--format',
         'json',
       ];
+      appendOpenCodeStandalone(args, 'opencode');
       appendOpenCodePermissionBypass(args, 'opencode');
-      appendOpenCodeWorkspaceDir(args, runtimeContext.cwd);
+      appendOpenCodeWorkspaceDir(args, runtimeContext.cwd, 'opencode');
       // Capture-style resume: OpenCode mints its own session id (reported on
       // the stream as `sessionID`, e.g. `ses_...`). On a follow-up turn the
       // daemon continues that session with `-s <id>` instead of re-sending the
@@ -157,11 +160,15 @@ export const opencodeAgentDef = {
       if (resumeSessionId) {
         args.push('-s', resumeSessionId);
       }
+      const reasoning = supportsOpenCodeVariant(options.model, options.reasoning)
+        ? options.reasoning
+        : null;
+      const v2 = isOpenCodeV2('opencode');
       if (options.model && options.model !== 'default') {
-        args.push('-m', options.model);
+        args.push('-m', reasoning && v2 ? `${options.model}#${reasoning}` : options.model);
       }
-      if (supportsOpenCodeVariant(options.model, options.reasoning)) {
-        args.push('--variant', options.reasoning);
+      if (reasoning && !v2) {
+        args.push('--variant', reasoning);
       }
       return args;
     },

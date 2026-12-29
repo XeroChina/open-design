@@ -2,22 +2,63 @@ import { lstat, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { agentCapabilities } from './capabilities.js';
 import { execAgentFile } from './invocation.js';
-import type { RuntimeAgentDef } from './types.js';
+import type { RuntimeAgentDef, RuntimeCapabilityMap } from './types.js';
 
 export const OPENCODE_SKIP_PERMISSIONS_FLAG = '--dangerously-skip-permissions';
+export const OPENCODE_AUTO_APPROVE_FLAG = '--auto';
 export const OPENCODE_WORKSPACE_DIR_FLAG = '--dir';
+export const OPENCODE_PURE_FLAG = '--pure';
+export const OPENCODE_STANDALONE_FLAG = '--standalone';
 
 export const OPENCODE_PERMISSION_CAPABILITY = {
   helpArgs: ['run', '--help'],
   capabilityFlags: {
     [OPENCODE_SKIP_PERMISSIONS_FLAG]: 'skipPermissions',
+    [OPENCODE_AUTO_APPROVE_FLAG]: 'autoApprove',
+    [OPENCODE_WORKSPACE_DIR_FLAG]: 'workspaceDir',
+    [OPENCODE_PURE_FLAG]: 'purePlugins',
+    [OPENCODE_STANDALONE_FLAG]: 'standaloneServer',
   },
 } satisfies Pick<RuntimeAgentDef, 'helpArgs' | 'capabilityFlags'>;
 
-export function appendOpenCodePermissionBypass(args: string[], agentId: string): void {
-  if (agentCapabilities.get(agentId)?.skipPermissions) {
-    args.push(OPENCODE_SKIP_PERMISSIONS_FLAG);
+export async function probeOpenCodeCapabilities(
+  launchPath: string,
+  env: NodeJS.ProcessEnv,
+): Promise<RuntimeCapabilityMap> {
+  try {
+    const { stdout, stderr } = await execAgentFile(launchPath, ['run', '--help'], {
+      env,
+      timeout: 5000,
+      maxBuffer: 4 * 1024 * 1024,
+    });
+    const help = `${String(stdout)}\n${String(stderr)}`;
+    const caps: RuntimeCapabilityMap = {};
+    for (const [flag, key] of Object.entries(OPENCODE_PERMISSION_CAPABILITY.capabilityFlags)) {
+      caps[key] = help.includes(flag);
+    }
+    return caps;
+  } catch {
+    return {};
   }
+}
+
+export function appendOpenCodePermissionBypass(args: string[], agentId: string): void {
+  const caps = agentCapabilities.get(agentId);
+  if (caps?.skipPermissions) {
+    args.push(OPENCODE_SKIP_PERMISSIONS_FLAG);
+  } else if (caps?.autoApprove) {
+    args.push(OPENCODE_AUTO_APPROVE_FLAG);
+  }
+}
+
+export function appendOpenCodeStandalone(args: string[], agentId: string): void {
+  if (agentCapabilities.get(agentId)?.standaloneServer) {
+    args.push(OPENCODE_STANDALONE_FLAG);
+  }
+}
+
+export function isOpenCodeV2(agentId: string): boolean {
+  return agentCapabilities.get(agentId)?.standaloneServer === true;
 }
 
 export interface OpenCodeEditBaseResolution {
@@ -113,8 +154,14 @@ async function nearestGitAncestor(from: string): Promise<string | null> {
 export function appendOpenCodeWorkspaceDir(
   args: string[],
   cwd: string | null | undefined,
+  agentId = 'opencode',
 ): void {
   if (typeof cwd !== 'string' || cwd.length === 0) return;
+  // OpenCode 2.x removed --dir and resolves the project from the spawned
+  // process working directory. Only pass --dir when the detected CLI declares
+  // it (1.x); unknown capability state keeps the legacy flag for old builds.
+  const caps = agentCapabilities.get(agentId);
+  if (caps?.standaloneServer === true) return;
   args.push(OPENCODE_WORKSPACE_DIR_FLAG, cwd);
 }
 

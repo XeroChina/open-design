@@ -254,6 +254,41 @@ test('opencode omits --dir for a run with no project directory', () => {
   assert.equal(args.includes('--dir'), false);
 });
 
+test('opencode v2 uses --standalone and --auto, omits --dir, and encodes variants in --model', () => {
+  const previous = getRememberedLiveModels('opencode');
+  const parsed = parseOpenCodeModels([
+    'openai/gpt-5.6-sol',
+    '{ "variants": { "high": {} } }',
+  ].join('\n'));
+  rememberLiveModels('opencode', parsed ?? []);
+  agentCapabilities.set('opencode', {
+    standaloneServer: true,
+    workspaceDir: false,
+    purePlugins: false,
+    autoApprove: true,
+  });
+  try {
+    const args = opencode.buildArgs('design a dashboard', [], [], {
+      model: 'openai/gpt-5.6-sol',
+      reasoning: 'high',
+    }, { cwd: '/projects/p1' });
+    assert.deepEqual(args, [
+      'run',
+      '--format',
+      'json',
+      '--standalone',
+      '--auto',
+      '-m',
+      'openai/gpt-5.6-sol#high',
+    ]);
+    assert.equal(args.includes('--dir'), false);
+    assert.equal(args.includes('--pure'), false);
+  } finally {
+    agentCapabilities.delete('opencode');
+    rememberLiveModels('opencode', previous);
+  }
+});
+
 // Copilot reads the prompt from stdin when `-p` is omitted entirely
 // (upstream copilot-cli issue #1046, confirmed working as
 // `echo "..." | copilot --model <id>`). The earlier `-p -` attempt
