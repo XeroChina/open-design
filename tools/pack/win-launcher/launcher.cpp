@@ -1,5 +1,5 @@
 // Tiny native launcher for the portable Windows build.
-// Layout: <root>\Open Design.exe, <root>\portable, <root>\Program\Open Design.exe, <root>\Data\
+// Layout: <root>/Open Design.exe, <root>/portable, <root>/Program/Open Design.exe, <root>/Data
 #ifndef UNICODE
 #define UNICODE
 #endif
