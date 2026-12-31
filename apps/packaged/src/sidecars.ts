@@ -23,6 +23,7 @@ import {
   invokeSidecar,
   spawnSidecar,
   stopSidecar,
+  stopSidecars,
   type SpawnedSidecar,
   type SidecarStamp,
   type SidecarRuntimeContext,
@@ -797,11 +798,15 @@ async function spawnSidecarChild(options: {
   nodeCommand: string | null;
   paths: PackagedNamespacePaths;
   runtime: SidecarRuntimeContext<SidecarStamp>;
+  /** The caller already retired stale generations in a batched observation. */
+  skipRetire?: boolean;
 }): Promise<ManagedSidecarChild> {
   const stamp = packagedChildStamp(options.app, options.channel, options.runtime);
   const logPath = logPathFor(options.paths, options.app);
   const logHandle = await openLog(logPath);
-  await retireExistingSidecar(stamp, logPath);
+  if (!options.skipRetire) {
+    await retireExistingSidecar(stamp, logPath);
+  }
   const usesElectronAsNode = options.nodeCommand == null;
   const command = options.nodeCommand
     ?? options.electronNodeCommand
@@ -1019,9 +1024,31 @@ export async function startPackagedSidecars(
       { log: prewarmLog },
     );
 
+    // Retire any stale daemon/web generations from a crashed previous run in
+    // ONE batched process-table observation. Doing it inside each child spawn
+    // pays the slow Windows PowerShell/CIM enumeration twice on the startup
+    // critical path.
+    const staleStamps = [
+      packagedChildStamp(APP_KEYS.DAEMON, channel, runtime),
+      packagedChildStamp(APP_KEYS.WEB, channel, runtime),
+    ];
+    try {
+      const retired = await stopSidecars(
+        staleStamps.map((stamp) => ({ stamp, options: { termGraceMs: 2_500 } })),
+      );
+      if (retired.remainingPids.length > 0) {
+        throw new Error(`generation remains: ${retired.remainingPids.join(", ")}`);
+      }
+    } catch (error) {
+      const message = `[open-design packaged] existing sidecar shutdown failed error=${error instanceof Error ? error.message : String(error)}`;
+      console.warn(message);
+      throw error;
+    }
+
     options.onPhase?.("daemon-spawning");
     const processInstanceId = randomUUID();
     const daemon = await spawnSidecarChild({
+      skipRetire: true,
       app: APP_KEYS.DAEMON,
       channel,
       entryPath: daemonSidecarEntry,
@@ -1111,6 +1138,7 @@ export async function startPackagedSidecars(
       onExit: (web, listener) => web.child.once("exit", listener),
       registerUrl: async (url) => await registerPackagedWebUrl(daemon.stamp, url),
       spawn: async () => await spawnSidecarChild({
+        skipRetire: true,
         app: APP_KEYS.WEB,
         channel,
         entryPath: webSidecarEntry,

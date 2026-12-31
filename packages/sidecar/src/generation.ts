@@ -225,9 +225,20 @@ export async function retireObservedSidecarGenerations(
     observation.ref == null
       ? alreadyStoppedResult()
       : await retireSidecarGeneration(observation.ref, options, observation.processes)));
-  const replacementSnapshots = await captureSidecarGenerationSetSnapshot(
-    requests.map(({ observation }) => observation.stamp),
-  );
+  // When nothing was observed to retire, there is no replacement to fence off:
+  // skipping this second process-table capture halves the cold-start cost of
+  // `stopSidecar` on Windows (each capture is a PowerShell/CIM round-trip).
+  const needsReplacementSnapshot = requests.some(({ observation }) => observation.ref != null);
+  const replacementSnapshots = needsReplacementSnapshot
+    ? await captureSidecarGenerationSetSnapshot(
+      requests.map(({ observation }) => observation.stamp),
+    )
+    : requests.map(({ observation }) => ({
+      matches: [],
+      processes: [],
+      roots: [],
+      stamp: observation.stamp,
+    }));
 
   return await Promise.all(requests.map(async ({ observation }, index) => {
     const base = baseResults[index]!;
