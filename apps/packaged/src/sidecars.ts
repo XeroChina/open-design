@@ -69,6 +69,10 @@ const PACKAGED_CHILD_ENV_ALLOWLIST = [
   "no_proxy",
   "OD_ALLOWED_INTERNAL_HOSTS",
   "OD_JSON_IPC_TRACE",
+  // Perf/acceptance toggles forwarded verbatim so an operator can disable the
+  // deferred bundled-plugin boot or startup profiling without a rebuild.
+  "OD_PLUGIN_BOOT_DEFER",
+  "OD_STARTUP_PROFILE",
   "OD_TELEMETRY_ENV",
   "TRACERT_ENABLED",
   "TRACERT_ENVIRONMENT",

@@ -226,31 +226,36 @@ async function computeBundledTreeFingerprint(folder: string, appVersion: string)
   const hash = createHash('sha256');
   hash.update('tree-v1\0').update(appVersion).update('\0');
   const entries: string[] = [];
-  async function walk(dir: string): Promise<void> {
+  async function collect(dir: string): Promise<void> {
     let dirents;
     try {
       dirents = await fsp.readdir(dir, { withFileTypes: true });
     } catch {
       return;
     }
+    const subdirs: string[] = [];
+    const files: string[] = [];
     for (const entry of dirents) {
       const abs = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        await walk(abs);
-        continue;
-      }
-      let stat;
-      try {
-        stat = await fsp.stat(abs);
-      } catch {
-        continue;
-      }
-      if (!stat.isFile()) continue;
-      const rel = path.relative(folder, abs).split(path.sep).join('/');
-      entries.push(`${rel}\0${stat.size}\0${stat.mtimeMs}\0${stat.ctimeMs}`);
+      if (entry.isDirectory()) subdirs.push(abs);
+      else files.push(abs);
     }
+    await Promise.all([
+      ...subdirs.map((sub) => collect(sub)),
+      ...files.map(async (abs) => {
+        let stat;
+        try {
+          stat = await fsp.stat(abs);
+        } catch {
+          return;
+        }
+        if (!stat.isFile()) return;
+        const rel = path.relative(folder, abs).split(path.sep).join('/');
+        entries.push(`${rel}\0${stat.size}\0${stat.mtimeMs}\0${stat.ctimeMs}`);
+      }),
+    ]);
   }
-  await walk(folder);
+  await collect(folder);
   entries.sort();
   for (const entry of entries) hash.update(entry).update('\n');
   return hash.digest('hex');
@@ -270,6 +275,27 @@ async function registerOne(args: {
     return;
   }
   args.seenFolderIds.add(folderId);
+  // Fast path: when the persisted bundled row was written by this same
+  // (appVersion, tree) pair and no file stat changed, skip both the folder
+  // parse and the full read+SHA-256. Strategy packages never persist a row,
+  // and the provenance check below still rejects a stale row that carries a
+  // strategy declaration so it stays out of the catalog and gets pruned.
+  const existingRow = getInstalledPlugin(args.input.db, folderId);
+  const existingRowDigest = existingRow ? getBundledContentDigest(args.input.db, folderId) : null;
+  const existingRowFingerprint = existingRow ? getBundledTreeFingerprint(args.input.db, folderId) : null;
+  if (existingRow && existingRow.sourceKind === 'bundled' && existingRowDigest != null) {
+    const treeFingerprint = await computeBundledTreeFingerprint(args.folder, args.input.appVersion ?? '');
+    if (existingRowFingerprint === treeFingerprint) {
+      const strategy = inspectBundledStrategyProvenanceV2(existingRow);
+      if (strategy.kind === 'none') {
+        args.seenFolderIds.add(existingRow.id);
+        args.out.push(existingRow);
+        return;
+      }
+      args.seenFolderIds.delete(folderId);
+      return;
+    }
+  }
   const probe = await resolvePluginFolder({
     folder:     args.folder,
     folderId,

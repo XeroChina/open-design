@@ -469,6 +469,7 @@ const electronReadyAtMs = performance.now();
     // Both the "spawning" and "ready" edges are mapped so the step counter
     // advances the instant each long native wait clears.
     onPhase(phase) {
+      markPackagedStartup(phase);
       // Launch events stay buffered on the tracker until desktop main arms the
       // daemon-backed reporter, so attempt/ready/result share one delivery path
       // and one installation identity (OPEND-4220). The direct packaged
