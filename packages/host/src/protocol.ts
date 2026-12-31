@@ -418,6 +418,12 @@ export type OpenDesignHostBridge = {
   };
   pet: {
     setVisible(visible: boolean): void;
+    /**
+     * Opt-in control sent by the main window: create the desktop-pet window
+     * only while the pet is enabled, and release it when it is turned off.
+     * Optional so older desktop hosts keep the same contract.
+     */
+    setWindowEnabled?(enabled: boolean): void;
   };
   // Optional so web builds and older desktop hosts keep the same contract.
   // Brings the app window to the front even when it is minimized or hidden,

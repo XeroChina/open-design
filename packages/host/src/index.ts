@@ -100,6 +100,7 @@ export {
   printHostPdf,
   subscribeHostDownloads,
   setHostPetVisible,
+  setHostPetWindowEnabled,
   showHostWindow,
   getHostUpdaterStatus,
   checkHostUpdater,

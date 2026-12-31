@@ -263,7 +263,7 @@ import {
   removeProjectFromDisplaySnapshots,
   writeProjectDisplaySnapshot,
 } from './state/project-display-cache';
-import { getOpenDesignHost, isOpenDesignHostAvailable, type OpenDesignHostProjectImportSuccess } from '@open-design/host';
+import { getOpenDesignHost, isOpenDesignHostAvailable, setHostPetWindowEnabled, type OpenDesignHostProjectImportSuccess } from '@open-design/host';
 import { useI18n } from './i18n';
 import { liveArtifactTabId } from './types';
 import type {
@@ -4705,6 +4705,12 @@ function AppInner() {
       throw error;
     }
   }, [openProjectForNavigation]);
+
+  // The desktop pet window is opt-in: tell the Electron host to create it only
+  // while the pet is enabled, and release its renderer when turned off.
+  useEffect(() => {
+    setHostPetWindowEnabled(Boolean(config.pet?.enabled));
+  }, [config.pet?.enabled]);
 
   useEffect(() => {
     if (!config.pet?.enabled || !daemonLive) {

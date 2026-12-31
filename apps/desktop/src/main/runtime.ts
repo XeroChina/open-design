@@ -2248,7 +2248,31 @@ export async function createDesktopRuntime(options: DesktopRuntimeOptions): Prom
   let rendererRecoveryAttempts = 0;
 
   const consoleEntries: DesktopConsoleEntry[] = [];
-  const petWindow = createDesktopPetWindow(preloadPath, options.osLocale);
+  // The desktop pet is an opt-in companion window. Creating it eagerly costs
+  // a whole Chromium renderer process (~100MB+) even when no pet is enabled,
+  // so it is created only after the main window reports that the pet is on
+  // (`desktop-pet:set-window-enabled`) and released again when it is turned off.
+  let petWindow: BrowserWindow | null = null;
+  // Last opt-in reported by the main window; survives arriving before the web
+  // URL is known so tick() can create the pet once the app URL resolves.
+  let petWindowRequested = false;
+  const ensurePetWindow = (): BrowserWindow => {
+    if (petWindow != null && !petWindow.isDestroyed()) return petWindow;
+    const created = createDesktopPetWindow(preloadPath, options.osLocale);
+    created.once("closed", () => {
+      if (petWindow === created) {
+        petWindow = null;
+        currentPetUrl = null;
+      }
+    });
+    petWindow = created;
+    return created;
+  };
+  const closePetWindow = (): void => {
+    if (petWindow != null && !petWindow.isDestroyed()) petWindow.close();
+    petWindow = null;
+    currentPetUrl = null;
+  };
   const windowTitle = options.windowTitle ?? "OpenDesign";
   const window = new BrowserWindow({
     height: 900,
@@ -2640,9 +2664,27 @@ export async function createDesktopRuntime(options: DesktopRuntimeOptions): Prom
 
   ipcMain.removeAllListeners("desktop-pet:set-visible");
   ipcMain.on("desktop-pet:set-visible", (event, visible: unknown) => {
-    if (petWindow.isDestroyed() || event.sender !== petWindow.webContents) return;
+    if (petWindow == null || petWindow.isDestroyed() || event.sender !== petWindow.webContents) return;
     if (visible) petWindow.showInactive();
     else petWindow.hide();
+  });
+  ipcMain.removeAllListeners("desktop-pet:set-window-enabled");
+  ipcMain.on("desktop-pet:set-window-enabled", (event, enabled: unknown) => {
+    if (window.isDestroyed() || event.sender !== window.webContents) return;
+    petWindowRequested = Boolean(enabled);
+    if (!petWindowRequested) {
+      closePetWindow();
+      return;
+    }
+    const baseUrl = currentUrl ?? pendingUrl;
+    // tick() will create it on its next pass once the app URL is known.
+    if (baseUrl == null) return;
+    const pet = ensurePetWindow();
+    const nextPetUrl = desktopPetUrl(baseUrl);
+    if (nextPetUrl !== currentPetUrl) {
+      currentPetUrl = nextPetUrl;
+      void pet.loadURL(nextPetUrl).catch(() => {});
+    }
   });
 
   ipcMain.removeAllListeners("od:appearance:set-theme");
@@ -3035,8 +3077,11 @@ export async function createDesktopRuntime(options: DesktopRuntimeOptions): Prom
         console.info("[open-design desktop] main window loadURL success", { url });
         currentUrl = url;
         pendingUrl = null;
+        if (petWindowRequested && (petWindow == null || petWindow.isDestroyed())) {
+          ensurePetWindow();
+        }
         const nextPetUrl = desktopPetUrl(url);
-        if (!petWindow.isDestroyed() && nextPetUrl !== currentPetUrl) {
+        if (petWindow != null && !petWindow.isDestroyed() && nextPetUrl !== currentPetUrl) {
           await petWindow.loadURL(nextPetUrl);
           currentPetUrl = nextPetUrl;
         }
@@ -3097,6 +3142,7 @@ export async function createDesktopRuntime(options: DesktopRuntimeOptions): Prom
         window.webContents.send('od:input-telemetry:flush', nonce);
       });
       ipcMain.removeAllListeners("desktop-pet:set-visible");
+      ipcMain.removeAllListeners("desktop-pet:set-window-enabled");
       ipcMain.removeAllListeners("od:appearance:set-theme");
       ipcMain.removeAllListeners("od:window:show");
       for (const channel of UPDATER_IPC_CHANNELS) {
@@ -3104,7 +3150,7 @@ export async function createDesktopRuntime(options: DesktopRuntimeOptions): Prom
       }
       ipcMain.removeHandler("browser:clear-data");
       if (splash != null && !splash.isDestroyed()) splash.close();
-      if (!petWindow.isDestroyed()) petWindow.close();
+      if (petWindow != null && !petWindow.isDestroyed()) petWindow.close();
       if (!window.isDestroyed()) window.close();
     },
     console() {

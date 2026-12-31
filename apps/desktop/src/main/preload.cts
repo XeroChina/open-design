@@ -415,6 +415,8 @@ const hostBridge = {
   pet: {
     setVisible: (visible: boolean): void =>
       ipcRenderer.send('desktop-pet:set-visible', Boolean(visible)),
+    setWindowEnabled: (enabled: boolean): void =>
+      ipcRenderer.send('desktop-pet:set-window-enabled', Boolean(enabled)),
   },
   window: {
     show: (): void => ipcRenderer.send('od:window:show'),

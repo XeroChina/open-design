@@ -184,6 +184,24 @@ export function setHostPetVisible(visible: boolean, scope: OpenDesignHostGlobalS
 }
 
 /**
+ * Ask the host to create or release the opt-in desktop-pet window. Older
+ * desktop hosts and plain web builds lack the capability and report it as
+ * unavailable instead of failing.
+ */
+export function setHostPetWindowEnabled(enabled: boolean, scope: OpenDesignHostGlobalScope = globalThis): OpenDesignHostActionResult {
+  const host = getOpenDesignHost(scope);
+  if (typeof host?.pet?.setWindowEnabled !== "function") {
+    return unavailable("OpenDesign host pet window control is not available");
+  }
+  try {
+    host.pet.setWindowEnabled(Boolean(enabled));
+    return { ok: true };
+  } catch (error) {
+    return unavailable(error instanceof Error ? error.message : String(error));
+  }
+}
+
+/**
  * Bring the host's app window to the front, restoring it when minimized or
  * hidden. Fails as unavailable on a host without the capability (web, or an
  * older desktop build), so the caller can fall back to `window.focus()`.

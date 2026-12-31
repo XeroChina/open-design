@@ -74,6 +74,7 @@ function defaultHost(): OpenDesignHostBridge {
     },
     pet: {
       setVisible: () => undefined,
+      setWindowEnabled: () => undefined,
     },
     preview: {
       getLatestNavigationFailure: () => null,
