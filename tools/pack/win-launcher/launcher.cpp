@@ -77,9 +77,18 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
   SetEnvironmentVariableW(L"OD_TELEMETRY_DISABLED", L"1");
   SetEnvironmentVariableW(L"OD_PORTABLE_ROOT", nullptr);
 
+  // Login state lives wherever the vela/AMR CLI resolves its config home.
+  // Without an override that is %USERPROFILE%\.amr\config.json — outside the
+  // portable tree, so a Windows profile reset or moving the folder to another
+  // machine silently signs the user out. Pin it inside Data so credentials
+  // travel with the portable install and survive reboots.
+  SetEnvironmentVariableW(L"AMR_HOME", nullptr);
+
   const bool portable = fileExists(root + L"\\portable");
   if (portable) {
     SetEnvironmentVariableW(L"OD_PORTABLE_ROOT", root.c_str());
+    const std::wstring amrHome = root + L"\\Data\\amr";
+    SetEnvironmentVariableW(L"AMR_HOME", amrHome.c_str());
   }
 
   std::wstring commandLine = L"\"" + target + L"\"";

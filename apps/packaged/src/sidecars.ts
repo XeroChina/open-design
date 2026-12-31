@@ -47,6 +47,9 @@ import { workspaceTeamTransportEnv } from "./workspace-team.js";
 
 const require = createRequire(import.meta.url);
 const PACKAGED_CHILD_ENV_ALLOWLIST = [
+  // Portable Windows launcher sets AMR_HOME=<root>\Data\amr so the packaged
+  // daemon reads/writes vela login credentials inside the portable Data dir.
+  "AMR_HOME",
   "CODEX_HOME",
   "HOME",
   "HTTP_PROXY",
