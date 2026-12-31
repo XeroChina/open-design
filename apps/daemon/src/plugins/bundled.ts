@@ -86,6 +86,7 @@ export async function registerBundledPlugins(
     throw err;
   }
 
+  const folders: Array<{ folder: string; folderId: string }> = [];
   for (const tier of topLevel) {
     if (!tier.isDirectory()) continue;
     // Two layouts are supported:
@@ -99,7 +100,7 @@ export async function registerBundledPlugins(
     const tierManifest = path.join(tierAbs, 'open-design.json');
     if (await pathExists(tierManifest)) {
       // Direct: <bundledRoot>/<plugin-id>/open-design.json
-      await registerOne({ folder: tierAbs, folderId: tier.name, out, warnings, seenFolderIds, input });
+      folders.push({ folder: tierAbs, folderId: tier.name });
       continue;
     }
     let inner;
@@ -113,8 +114,38 @@ export async function registerBundledPlugins(
       const folder = path.join(tierAbs, entry.name);
       const manifest = path.join(folder, 'open-design.json');
       if (!(await pathExists(manifest))) continue;
-      await registerOne({ folder, folderId: entry.name, out, warnings, seenFolderIds, input });
+      folders.push({ folder, folderId: entry.name });
     }
+  }
+
+  // Stat-only fingerprints are independent per folder; run a bounded pool so
+  // the ~478 sequential readdir+stat round-trips don't add ~1.5s to boot.
+  const treeFingerprints = new Map<string, string>();
+  const appVersion = input.appVersion ?? '';
+  {
+    let next = 0;
+    const workers = Array.from(
+      { length: Math.min(16, Math.max(1, folders.length)) },
+      async () => {
+        while (next < folders.length) {
+          const entry = folders[next++]!;
+          treeFingerprints.set(entry.folder, await computeBundledTreeFingerprint(entry.folder, appVersion));
+        }
+      },
+    );
+    await Promise.all(workers);
+  }
+
+  for (const entry of folders) {
+    await registerOne({
+      folder: entry.folder,
+      folderId: entry.folderId,
+      treeFingerprint: treeFingerprints.get(entry.folder) ?? '',
+      out,
+      warnings,
+      seenFolderIds,
+      input,
+    });
   }
 
   const pruned = pruneRemovedBundledPlugins(input.db, seenFolderIds);
@@ -264,6 +295,7 @@ async function computeBundledTreeFingerprint(folder: string, appVersion: string)
 async function registerOne(args: {
   folder: string;
   folderId: string;
+  treeFingerprint: string;
   out: InstalledPluginRecord[];
   warnings: string[];
   seenFolderIds: Set<string>;
@@ -284,8 +316,7 @@ async function registerOne(args: {
   const existingRowDigest = existingRow ? getBundledContentDigest(args.input.db, folderId) : null;
   const existingRowFingerprint = existingRow ? getBundledTreeFingerprint(args.input.db, folderId) : null;
   if (existingRow && existingRow.sourceKind === 'bundled' && existingRowDigest != null) {
-    const treeFingerprint = await computeBundledTreeFingerprint(args.folder, args.input.appVersion ?? '');
-    if (existingRowFingerprint === treeFingerprint) {
+    if (existingRowFingerprint === args.treeFingerprint) {
       const strategy = inspectBundledStrategyProvenanceV2(existingRow);
       if (strategy.kind === 'none') {
         args.seenFolderIds.add(existingRow.id);
@@ -343,16 +374,7 @@ async function registerOne(args: {
   // manifest-equality check while still being a real content change.
   const existing = getInstalledPlugin(args.input.db, record.id);
   const existingDigest = existing ? getBundledContentDigest(args.input.db, record.id) : null;
-  const existingFingerprint = existing ? getBundledTreeFingerprint(args.input.db, record.id) : null;
-  const treeFingerprint = await computeBundledTreeFingerprint(args.folder, args.input.appVersion ?? '');
-  if (existing && existingDigest != null && existingFingerprint === treeFingerprint) {
-    // Unchanged bundled tree: skip the full read + SHA-256 and the redundant
-    // upsert, keep the stored row (and its timestamps) untouched.
-    record = { ...record, installedAt: existing.installedAt, updatedAt: existing.updatedAt };
-    args.seenFolderIds.add(record.id);
-    args.out.push(record);
-    return;
-  }
+  const treeFingerprint = args.treeFingerprint;
   const contentDigest = await computeBundledContentDigest(args.folder);
   if (existing && existingDigest === contentDigest) {
     record = { ...record, installedAt: existing.installedAt, updatedAt: existing.updatedAt };
