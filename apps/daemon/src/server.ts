@@ -3208,6 +3208,14 @@ export interface StartServerResult {
   routeInventory: import('./route-registration-guard.js').RouteRegistration[];
 }
 
+// Startup profiling: opt out with OD_STARTUP_PROFILE=0. performance.now() is
+// milliseconds since process start, so every line is comparable to launch timing.
+function startupMark(label: string, detail?: string): void {
+  if (process.env.OD_STARTUP_PROFILE === '0') return;
+  const ms = Math.round(performance.now());
+  console.log(`[startup] ${label} +${ms}ms${detail ? ` ${detail}` : ''}`);
+}
+
 /** Production callback shared by the registered comment routes and HTTP regression tests. */
 export function createPersonalPublishedCommentMutationHandler(db: Database.Database) {
   return (comment: PreviewComment, context: WorkspaceCollabContext | null, deleted: boolean) =>
@@ -3226,6 +3234,7 @@ export async function startServer({
   staticDir = STATIC_DIR,
   inheritedEnvironment = () => ({}),
 }: StartServerOptions = {}) {
+  startupMark('start_server_enter');
   host = normalizeDaemonBindHost(host);
   let resolvedPort = port;
   let daemonShuttingDown = false;
@@ -3586,6 +3595,7 @@ export async function startServer({
     previousLogPath: resolveDaemonPreviousLogPath(runtime),
   });
   const db = openDatabase(PROJECT_ROOT, { dataDir: RUNTIME_DATA_DIR });
+  startupMark('db_open_done');
   daemonHealth?.setStorageProbe(() => readSqlitePageStats({ db, file: db.name }));
   const amrTerminalReportOutbox = createAmrTerminalReportOutboxStore(db);
   // P0-24 N10: notices for turns that end while this process runs (never replayed).
@@ -3732,68 +3742,102 @@ export async function startServer({
   // is idempotent (upserts on every boot) so a daemon upgrade rotates
   // the bundled set in lockstep with the code. ENOENT is silent —
   // running the daemon outside the dev tree just skips this step.
-  try {
-    const result = await registerBundledPlugins({
-      db,
-      bundledRoot: BUNDLED_PLUGINS_DIR,
-      marketplaceProvenance: {
-        sourceMarketplaceId: OFFICIAL_MARKETPLACE_ID,
-        marketplaceTrust:    'official',
-        entryNamePrefix:     'open-design',
-      },
-    });
-    bundledMarketplaceEntries = result.registered.map((plugin) => ({
-      name:        `open-design/${plugin.id}`,
-      title:       plugin.title,
-      title_i18n:  plugin.manifest.title_i18n,
-      description: plugin.manifest.description,
-      description_i18n: plugin.manifest.description_i18n,
-      version:     plugin.version,
-      source:      bundledPluginRegistrySource(plugin.source),
-      publisher:   { id: 'open-design', url: 'https://open-design.ai' },
-      homepage:    plugin.manifest.homepage,
-      license:     plugin.manifest.license,
-      tags:        plugin.manifest.tags,
-      capabilitiesSummary: Array.isArray(plugin.manifest.od?.capabilities)
-        ? plugin.manifest.od.capabilities
-        : undefined,
-    }));
-    if (result.registered.length > 0) {
-      console.log(`[plugins] registered ${result.registered.length} bundled plugin(s)`);
-    }
-    if (result.warnings.length > 0) {
-      for (const w of result.warnings) console.warn(`[plugins] bundled warn: ${w}`);
-    }
-  } catch (err) {
-    console.warn(`[plugins] bundled registration failed: ${(err)?.message ?? err}`);
-  }
-
-  try {
-    const seedDirs = await fs.promises.readdir(PLUGIN_REGISTRY_DIR, { withFileTypes: true }).catch((err) => {
-      if (err?.code === 'ENOENT') return [];
-      throw err;
-    });
-    const { ensureMarketplaceManifest } = await import('./plugins/marketplaces.js');
-    for (const dirent of seedDirs) {
-      if (!dirent.isDirectory()) continue;
-      const id = dirent.name;
-      const manifestText = await marketplaceSeedManifestText(id, bundledMarketplaceEntries);
-      if (!manifestText) continue;
-      const configured = defaultMarketplaceSeedConfig(id);
-      const result = ensureMarketplaceManifest(db, {
-        id,
-        url: configured.url,
-        trust: configured.trust,
-        manifestText,
-      });
-      if (result.ok) {
-        console.log(`[plugins] seeded ${id} registry source (${result.row.manifest.plugins.length} plugin(s))`);
-      } else {
-        console.warn(`[plugins] ${id} registry seed failed: ${result.message}`);
+  //
+  // By default this pass runs AFTER the HTTP listener is up so the window can
+  // become interactive without waiting for the plugin content digest walk;
+  // OD_PLUGIN_BOOT_DEFER=0 restores the old synchronous boot path.
+  // `bundledPluginsReady` always resolves once the pass finished (including
+  // partial plugin failures / a thrown seed step), so routes that await it see
+  // exactly the same state the synchronous path produced.
+  let resolveBundledPluginsReady: () => void = () => {};
+  const bundledPluginsReady = new Promise<void>((resolve) => {
+    resolveBundledPluginsReady = resolve;
+  });
+  let bundledPluginsBootstrapStarted = false;
+  const bootstrapBundledPlugins = async (): Promise<void> => {
+    if (bundledPluginsBootstrapStarted) return;
+    bundledPluginsBootstrapStarted = true;
+    try {
+      const bundledPluginsStartedAt = performance.now();
+      try {
+        const result = await registerBundledPlugins({
+          db,
+          bundledRoot: BUNDLED_PLUGINS_DIR,
+          marketplaceProvenance: {
+            sourceMarketplaceId: OFFICIAL_MARKETPLACE_ID,
+            marketplaceTrust:    'official',
+            entryNamePrefix:     'open-design',
+          },
+          appVersion: process.env.OD_APP_VERSION ?? '',
+        });
+        startupMark('bundled_plugins_registered', `count=${result.registered.length} took=${Math.round(performance.now() - bundledPluginsStartedAt)}ms`);
+        // Mutate in place: route closures registered earlier hold this array.
+        bundledMarketplaceEntries.splice(
+          0,
+          bundledMarketplaceEntries.length,
+          ...result.registered.map((plugin) => ({
+            name:        `open-design/${plugin.id}`,
+            title:       plugin.title,
+            title_i18n:  plugin.manifest.title_i18n,
+            description: plugin.manifest.description,
+            description_i18n: plugin.manifest.description_i18n,
+            version:     plugin.version,
+            source:      bundledPluginRegistrySource(plugin.source),
+            publisher:   { id: 'open-design', url: 'https://open-design.ai' },
+            homepage:    plugin.manifest.homepage,
+            license:     plugin.manifest.license,
+            tags:        plugin.manifest.tags,
+            capabilitiesSummary: Array.isArray(plugin.manifest.od?.capabilities)
+              ? plugin.manifest.od.capabilities
+              : undefined,
+          })),
+        );
+        if (result.registered.length > 0) {
+          console.log(`[plugins] registered ${result.registered.length} bundled plugin(s)`);
+        }
+        if (result.warnings.length > 0) {
+          for (const w of result.warnings) console.warn(`[plugins] bundled warn: ${w}`);
+        }
+      } catch (err) {
+        console.warn(`[plugins] bundled registration failed: ${(err)?.message ?? err}`);
       }
+
+      const marketplaceSeedStartedAt = performance.now();
+      try {
+        const seedDirs = await fs.promises.readdir(PLUGIN_REGISTRY_DIR, { withFileTypes: true }).catch((err) => {
+          if (err?.code === 'ENOENT') return [];
+          throw err;
+        });
+        const { ensureMarketplaceManifest } = await import('./plugins/marketplaces.js');
+        for (const dirent of seedDirs) {
+          if (!dirent.isDirectory()) continue;
+          const id = dirent.name;
+          const manifestText = await marketplaceSeedManifestText(id, bundledMarketplaceEntries);
+          if (!manifestText) continue;
+          const configured = defaultMarketplaceSeedConfig(id);
+          const result = ensureMarketplaceManifest(db, {
+            id,
+            url: configured.url,
+            trust: configured.trust,
+            manifestText,
+          });
+          if (result.ok) {
+            console.log(`[plugins] seeded ${id} registry source (${result.row.manifest.plugins.length} plugin(s))`);
+          } else {
+            console.warn(`[plugins] ${id} registry seed failed: ${result.message}`);
+          }
+        }
+        startupMark('marketplace_seeded', `took=${Math.round(performance.now() - marketplaceSeedStartedAt)}ms`);
+      } catch (err) {
+        console.warn(`[plugins] registry seed failed: ${(err)?.message ?? err}`);
+      }
+    } finally {
+      resolveBundledPluginsReady();
     }
-  } catch (err) {
-    console.warn(`[plugins] registry seed failed: ${(err)?.message ?? err}`);
+  };
+  const deferBundledPluginBoot = process.env.OD_PLUGIN_BOOT_DEFER !== '0';
+  if (!deferBundledPluginBoot) {
+    await bootstrapBundledPlugins();
   }
 
   // Plan §3.A5 / spec §16 Phase 5 / PB2: periodic snapshot GC. Disabled
@@ -7966,6 +8010,14 @@ export async function startServer({
     plugin: pluginsTeamList,
     skill: skillsTeamList,
   };
+  // When the Vela CLI team-resource transport is not configured, sharedResources
+  // throws for every authoritative listing by contract. Skip background
+  // reconcile passes in that case instead of failing and spamming the daemon log
+  // (with a stack trace) on every reconciliation/poll tick.
+  const teamResourceTransportConfigured =
+    designSystemsTeamResourceShare.configured
+    || pluginsTeamShare.configured
+    || skillsTeamShare.configured;
 
   // Collab realtime for design-system/plugin/skill "team resource" sharing: react
   // to a `team-resources-changed` signal (hub push, wired above, OR the
@@ -8217,6 +8269,7 @@ export async function startServer({
     resourceId?: string,
     rememberedLease?: RememberedTeamResourceScopeLease,
   ): Promise<void> => {
+    if (!teamResourceTransportConfigured) return;
     const requestedWorkspaceId = workspaceId?.trim();
     if (!requestedWorkspaceId) return;
     // Background events carry only a Workspace id, not an HTTP request. Resolve
@@ -10404,6 +10457,14 @@ export async function startServer({
     id,
     source,
     userPluginsRoot: PLUGIN_REGISTRY_ROOTS.userPluginsRoot,
+  });
+
+  // Deferred bundled-plugin bootstrap gate: plugin / marketplace APIs wait for
+  // `bundledPluginsReady` (which always resolves) so they observe the same
+  // registry state the synchronous boot path produced. Other first-screen APIs
+  // do not wait.
+  app.use(['/api/plugin', '/api/marketplace'], (_req, _res, next) => {
+    void bundledPluginsReady.then(() => next());
   });
 
   registerPluginRoutes(app, {
@@ -18891,6 +18952,13 @@ export async function startServer({
           return;
         }
         resolvedPort = boundPort;
+        startupMark('listen_ready', `port=${boundPort}`);
+        if (deferBundledPluginBoot) {
+          // Deferred bundled-plugin bootstrap: kick it off only after the HTTP
+          // listener is bound so daemon readiness (and the desktop window) no
+          // longer waits for the plugin digest walk + registry seed.
+          void bootstrapBundledPlugins();
+        }
         void cleanupAbandonedPinnedVelaSessions(RUNTIME_DATA_DIR).then(({ failed }) => {
           if (failed) console.warn('[od] private CLI session cleanup incomplete');
         }).catch(() => { console.warn('[od] private CLI session cleanup unavailable'); });

@@ -229,6 +229,23 @@ export function ensureMarketplaceManifest(
   db: SqliteDb,
   input: EnsureMarketplaceManifestInput,
 ): AddMarketplaceResult | AddMarketplaceFailure {
+  const now = input.now ?? Date.now();
+  const trust = normalizeMarketplaceTrust(input.trust);
+  // Idempotent seed fast-path: when the stored row already carries the exact
+  // same manifest/url/trust, skip parse + write (the boot seed calls this for
+  // every bundled registry source on every daemon start).
+  const raw = db
+    .prepare(`SELECT url, trust, manifest_json FROM plugin_marketplaces WHERE id = ?`)
+    .get(input.id) as { url: string; trust: string; manifest_json: string } | undefined;
+  if (
+    raw
+    && raw.url === input.url
+    && normalizeMarketplaceTrust(raw.trust) === trust
+    && raw.manifest_json === input.manifestText
+  ) {
+    const row = getMarketplace(db, input.id);
+    if (row) return { ok: true, row, warnings: [] };
+  }
   const parsed = parseMarketplace(input.manifestText);
   if (!parsed.ok) {
     return {
@@ -238,8 +255,6 @@ export function ensureMarketplaceManifest(
       errors: parsed.errors,
     };
   }
-  const now = input.now ?? Date.now();
-  const trust = normalizeMarketplaceTrust(input.trust);
   const existing = getMarketplace(db, input.id);
   db.prepare(`
     INSERT INTO plugin_marketplaces (id, url, spec_version, version, trust, manifest_json, added_at, refreshed_at)

@@ -430,4 +430,28 @@ describe('resolvePluginInMarketplaces', () => {
     const resolved = resolvePluginInMarketplaces(db, 'sample-plugin');
     expect(resolved?.source).toBe('github:other/sample');
   });
+
+  it('ensureMarketplaceManifest skips rewriting an unchanged seeded manifest', () => {
+    const seeded = ensureMarketplaceManifest(db, {
+      id: 'seed',
+      url: 'https://example.com/seed.json',
+      trust: 'official',
+      manifestText: VALID_MANIFEST,
+      now: 1_000,
+    });
+    if (!seeded.ok) throw new Error('seed failed');
+    expect(seeded.row.refreshedAt).toBe(1_000);
+
+    const again = ensureMarketplaceManifest(db, {
+      id: 'seed',
+      url: 'https://example.com/seed.json',
+      trust: 'official',
+      manifestText: VALID_MANIFEST,
+      now: 2_000,
+    });
+    if (!again.ok) throw new Error('second seed failed');
+    // Fast path: no parse, no write, original refreshedAt preserved.
+    expect(again.row.refreshedAt).toBe(1_000);
+    expect(getMarketplace(db, 'seed')?.refreshedAt).toBe(1_000);
+  });
 });

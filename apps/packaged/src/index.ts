@@ -35,6 +35,7 @@ import {
   type DesktopMainHandle,
 } from "@open-design/desktop/main";
 import { releaseChannelFromNamespace, releaseChannelFromVersion } from "@open-design/release";
+import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import { app, dialog } from "electron";
 
@@ -90,6 +91,30 @@ let packagedLogger: PackagedDesktopLogger | null = null;
 let packagedStartupTiming: StartupTiming | null = null;
 const secondInstanceHandoff = createPackagedSecondInstanceHandoff();
 
+// Startup profiling (opt out with OD_STARTUP_PROFILE=0): records performance.now()
+// marks (ms since process start) and flushes them to the desktop log dir once the
+// namespace paths are known, so a slow launch can be attributed per phase.
+const packagedStartupMarks: Array<{ label: string; ms: number }> = [];
+let packagedStartupProfilePath: string | null = null;
+function markPackagedStartup(label: string): void {
+  if (process.env.OD_STARTUP_PROFILE === "0") return;
+  packagedStartupMarks.push({ label, ms: Math.round(performance.now()) });
+  if (packagedStartupProfilePath != null) flushPackagedStartupMarks();
+}
+function flushPackagedStartupMarks(): void {
+  if (packagedStartupMarks.length === 0) return;
+  const lines = packagedStartupMarks.map((m) => `[startup] ${m.label} +${m.ms}ms`).join("\n") + "\n";
+  packagedStartupMarks.length = 0;
+  console.log(lines.trimEnd());
+  if (packagedStartupProfilePath) {
+    try {
+      appendFileSync(packagedStartupProfilePath, lines);
+    } catch {
+      // best-effort profiling only
+    }
+  }
+}
+
 // Telemetry context for the fatal-exit path. Populated once config + launcher
 // runtime are resolved so the `main().catch` below can report a startup failure
 // even though the daemon (the PostHog host) never came up. Null until then —
@@ -127,8 +152,10 @@ function disablePackagedUpdater(): void {
 }
 
 async function main(): Promise<void> {
+  markPackagedStartup("module_evaluated");
   disablePackagedUpdater();
   const config = await readPackagedConfig();
+  markPackagedStartup("config_read_done");
   const headlessRequest = parsePackagedHeadlessRequest(process.argv.slice(1));
 
   // Must run BEFORE `app.whenReady()` below, because Chromium consumes
@@ -237,6 +264,7 @@ async function main(): Promise<void> {
   if (exitPackagedLauncherForExistingDesktop(oppositeDesktop, (code) => app.exit(code))) {
     return;
   }
+  markPackagedStartup("inspect_existing_done");
   const launcherHost = readLauncherHost();
   const generationResources = {
     dataRoot: initialPaths.dataRoot,
@@ -265,6 +293,7 @@ async function main(): Promise<void> {
   if (exitPackagedLauncherForExistingDesktop(existingDesktop, (code) => app.exit(code))) {
     return;
   }
+  markPackagedStartup("bootstrap_and_inspect_done");
   // On macOS a headless runtime runs the full desktop path with its window
   // deferred, so the same process can become the desktop when the user opens
   // the app (see managed-headless.ts). Elsewhere headless keeps its own entry.
@@ -287,6 +316,10 @@ async function main(): Promise<void> {
   }
   const activeConfig = launcherRuntime.config;
   const paths = launcherRuntime.paths;
+  if (packagedStartupProfilePath == null) {
+    packagedStartupProfilePath = join(paths.desktopLogsRoot, "startup-profile.log");
+  }
+  markPackagedStartup("launcher_runtime_resolved");
   const mcpBootstrap = resolvePackagedMcpBootstrapLaunch({
     installedLaunchPath: launcherRuntime.installedLaunchPath,
     managed: launcherHost != null || isPackagedManagedLaunch(launcherRuntime),
@@ -345,6 +378,7 @@ async function main(): Promise<void> {
   });
   packagedLogger = createPackagedDesktopLogger(paths);
   attachPackagedDesktopProcessLogging({ logger: packagedLogger, paths, stamp: convergedStamp });
+  markPackagedStartup("paths_and_logger_ready");
   const retireObsoleteInstalledOuter = createObsoleteInstalledOuterRetirement({
     currentExecutablePath: process.execPath,
     currentPid: process.pid,
@@ -373,6 +407,7 @@ async function main(): Promise<void> {
     return;
   }
   await app.whenReady();
+  markPackagedStartup("app_when_ready");
 const electronReadyAtMs = performance.now();
   packagedStartupTiming?.mark("electron_ready");
   // Preserve a user's Dock/Finder open while daemon/web startup is pending.
@@ -400,6 +435,7 @@ const electronReadyAtMs = performance.now();
   // the owner's mode, and MCP registrations address them by that mode.
   const sidecarRuntime: SidecarRuntimeContext<SidecarStamp> = { ...runtime, mode: convergedStamp.mode };
 
+  markPackagedStartup("sidecars_start_begin");
   const sidecars = await startPackagedSidecars(sidecarRuntime, paths, {
     launchContext: packagedStartupTiming?.context(),
     appVersion: activeConfig.appVersion,
@@ -450,6 +486,7 @@ const electronReadyAtMs = performance.now();
       setSplashStage(splash?.window ?? null, stage);
     },
   });
+  markPackagedStartup("sidecars_ready");
   if (sidecars.daemon.url) {
     void claimPackagedDownloadAttribution({
       attribution: downloadAttribution,
@@ -591,6 +628,7 @@ const electronReadyAtMs = performance.now();
     },
   });
   await client.start();
+  markPackagedStartup("desktop_main_started");
 
   if (deferredDesktop != null) {
     restoreDeferredDesktop = () => { void deferredDesktop.restore().catch(() => undefined); };

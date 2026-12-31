@@ -194,6 +194,9 @@ export function migratePlugins(db: SqliteDb): void {
     // changed" from "SKILL.md was edited" without touching the parsed
     // manifest/version fields other InstalledPluginRecord consumers rely on.
     ['bundled_content_digest', `ALTER TABLE installed_plugins ADD COLUMN bundled_content_digest TEXT`],
+    // Cheap tree fingerprint (path+size+mtime+ctime+app version) checked before
+    // the full content digest so an unchanged bundled plugin skips read+SHA-256.
+    ['bundled_tree_fingerprint', `ALTER TABLE installed_plugins ADD COLUMN bundled_tree_fingerprint TEXT`],
   ] as const) {
     if (!installedCols.some((c) => c['name'] === name)) db.exec(ddl);
   }

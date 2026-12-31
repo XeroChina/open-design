@@ -50,6 +50,9 @@ export interface RegisterBundledPluginsInput {
     marketplaceTrust: MarketplaceTrust;
     entryNamePrefix: string;
   };
+  // Folded into the per-plugin tree fingerprint so a daemon/app upgrade always
+  // recomputes content digests even if file mtimes happened to survive.
+  appVersion?: string;
 }
 
 export interface RegisterBundledPluginsResult {
@@ -204,6 +207,55 @@ function setBundledContentDigest(db: SqliteDb, id: string, digest: string): void
   db.prepare(`UPDATE installed_plugins SET bundled_content_digest = ? WHERE id = ?`).run(digest, id);
 }
 
+function getBundledTreeFingerprint(db: SqliteDb, id: string): string | null {
+  const row = db
+    .prepare(`SELECT bundled_tree_fingerprint FROM installed_plugins WHERE id = ?`)
+    .get(id) as { bundled_tree_fingerprint: string | null } | undefined;
+  return row?.bundled_tree_fingerprint ?? null;
+}
+
+function setBundledTreeFingerprint(db: SqliteDb, id: string, fingerprint: string): void {
+  db.prepare(`UPDATE installed_plugins SET bundled_tree_fingerprint = ? WHERE id = ?`).run(fingerprint, id);
+}
+
+// Cheap "did this plugin tree change?" probe: readdir + stat only (sorted rel
+// path + size + mtime + ctime), never file contents. Folded with the app
+// version so an upgrade always invalidates it. Only when the fingerprint and a
+// stored content digest both match may registerOne skip the full read+SHA-256.
+async function computeBundledTreeFingerprint(folder: string, appVersion: string): Promise<string> {
+  const hash = createHash('sha256');
+  hash.update('tree-v1\0').update(appVersion).update('\0');
+  const entries: string[] = [];
+  async function walk(dir: string): Promise<void> {
+    let dirents;
+    try {
+      dirents = await fsp.readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of dirents) {
+      const abs = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        await walk(abs);
+        continue;
+      }
+      let stat;
+      try {
+        stat = await fsp.stat(abs);
+      } catch {
+        continue;
+      }
+      if (!stat.isFile()) continue;
+      const rel = path.relative(folder, abs).split(path.sep).join('/');
+      entries.push(`${rel}\0${stat.size}\0${stat.mtimeMs}\0${stat.ctimeMs}`);
+    }
+  }
+  await walk(folder);
+  entries.sort();
+  for (const entry of entries) hash.update(entry).update('\n');
+  return hash.digest('hex');
+}
+
 async function registerOne(args: {
   folder: string;
   folderId: string;
@@ -264,13 +316,24 @@ async function registerOne(args: {
   // fields), so a prose-only SKILL.md edit would be invisible to a
   // manifest-equality check while still being a real content change.
   const existing = getInstalledPlugin(args.input.db, record.id);
-  const contentDigest = await computeBundledContentDigest(args.folder);
   const existingDigest = existing ? getBundledContentDigest(args.input.db, record.id) : null;
+  const existingFingerprint = existing ? getBundledTreeFingerprint(args.input.db, record.id) : null;
+  const treeFingerprint = await computeBundledTreeFingerprint(args.folder, args.input.appVersion ?? '');
+  if (existing && existingDigest != null && existingFingerprint === treeFingerprint) {
+    // Unchanged bundled tree: skip the full read + SHA-256 and the redundant
+    // upsert, keep the stored row (and its timestamps) untouched.
+    record = { ...record, installedAt: existing.installedAt, updatedAt: existing.updatedAt };
+    args.seenFolderIds.add(record.id);
+    args.out.push(record);
+    return;
+  }
+  const contentDigest = await computeBundledContentDigest(args.folder);
   if (existing && existingDigest === contentDigest) {
     record = { ...record, installedAt: existing.installedAt, updatedAt: existing.updatedAt };
   }
   upsertInstalledPlugin(args.input.db, record);
   setBundledContentDigest(args.input.db, record.id, contentDigest);
+  setBundledTreeFingerprint(args.input.db, record.id, treeFingerprint);
   args.seenFolderIds.add(record.id);
   args.out.push(record);
 }

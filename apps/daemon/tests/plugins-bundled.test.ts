@@ -1,6 +1,7 @@
 // Phase 4 / spec §23.3.5 — bundled plugin boot walker.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import fs from 'node:fs';
 import { cp, mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -374,5 +375,61 @@ describe('registerBundledPlugins', () => {
     });
     expect(result.pruned).toEqual([]);
     expect(listInstalledPlugins(db).map((r) => r.id)).toEqual(['sample']);
+  });
+
+  it('skips reading bundled file contents when the tree fingerprint is unchanged', async () => {
+    const folder = path.join(tmpRoot, 'atoms', 'cached');
+    await mkdir(path.join(folder, 'preview'), { recursive: true });
+    await writeFile(path.join(folder, 'open-design.json'), SAMPLE_MANIFEST('cached'));
+    await writeFile(path.join(folder, 'SKILL.md'), SAMPLE_SKILL('cached'));
+    await writeFile(path.join(folder, 'preview', 'index.html'), '<p>asset</p>');
+
+    await registerBundledPlugins({ db, bundledRoot: tmpRoot, appVersion: '1.0.0' });
+
+    const readFileSpy = vi.spyOn(fs.promises, 'readFile');
+    try {
+      const second = await registerBundledPlugins({ db, bundledRoot: tmpRoot, appVersion: '1.0.0' });
+      expect(second.registered.map((r) => r.id)).toEqual(['cached']);
+      const contentReads = readFileSpy.mock.calls.filter(([target]) =>
+        String(target).includes(`${path.sep}preview${path.sep}index.html`));
+      expect(contentReads).toHaveLength(0);
+    } finally {
+      readFileSpy.mockRestore();
+    }
+  });
+
+  it('recomputes the digest when the app version changes even if files are untouched', async () => {
+    const folder = path.join(tmpRoot, 'atoms', 'versioned');
+    await mkdir(folder, { recursive: true });
+    await writeFile(path.join(folder, 'open-design.json'), SAMPLE_MANIFEST('versioned'));
+    await writeFile(path.join(folder, 'SKILL.md'), SAMPLE_SKILL('versioned'));
+
+    const nowSpy = vi.spyOn(Date, 'now');
+    nowSpy.mockReturnValue(1_000);
+    await registerBundledPlugins({ db, bundledRoot: tmpRoot, appVersion: '1.0.0' });
+
+    nowSpy.mockReturnValue(2_000);
+    await registerBundledPlugins({ db, bundledRoot: tmpRoot, appVersion: '1.0.0' });
+    expect(listInstalledPlugins(db)[0]?.updatedAt).toBe(1_000);
+
+    nowSpy.mockReturnValue(3_000);
+    await registerBundledPlugins({ db, bundledRoot: tmpRoot, appVersion: '2.0.0' });
+    // Version is part of the fingerprint, so the fingerprint rotates on upgrade
+    // (forcing a digest recompute) while unchanged content still keeps timestamps.
+    const fingerprintAfterUpgrade = (db
+      .prepare(`SELECT bundled_tree_fingerprint AS fp FROM installed_plugins WHERE id = ?`)
+      .get('versioned') as { fp: string } | undefined)?.fp;
+    expect(fingerprintAfterUpgrade).toEqual(expect.any(String));
+    expect(listInstalledPlugins(db)[0]?.updatedAt).toBe(1_000);
+
+    const beforeSecondUpgrade = fingerprintAfterUpgrade;
+    nowSpy.mockReturnValue(4_000);
+    await registerBundledPlugins({ db, bundledRoot: tmpRoot, appVersion: '3.0.0' });
+    const fingerprintAfterSecondUpgrade = (db
+      .prepare(`SELECT bundled_tree_fingerprint AS fp FROM installed_plugins WHERE id = ?`)
+      .get('versioned') as { fp: string } | undefined)?.fp;
+    expect(fingerprintAfterSecondUpgrade).not.toBe(beforeSecondUpgrade);
+
+    nowSpy.mockRestore();
   });
 });
