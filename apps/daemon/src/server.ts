@@ -10463,7 +10463,7 @@ export async function startServer({
   // `bundledPluginsReady` (which always resolves) so they observe the same
   // registry state the synchronous boot path produced. Other first-screen APIs
   // do not wait.
-  app.use(['/api/plugin', '/api/marketplace'], (_req, _res, next) => {
+  app.use(['/api/plugins', '/api/marketplaces'], (_req, _res, next) => {
     void bundledPluginsReady.then(() => next());
   });
 
