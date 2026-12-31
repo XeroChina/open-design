@@ -28,6 +28,7 @@ import {
   deleteInstalledPlugin,
   getInstalledPlugin,
   resolvePluginFolder,
+  rowToInstalledPlugin,
   upsertInstalledPlugin,
   type RegistryRoots,
 } from './registry.js';
@@ -312,9 +313,15 @@ async function registerOne(args: {
   // parse and the full read+SHA-256. Strategy packages never persist a row,
   // and the provenance check below still rejects a stale row that carries a
   // strategy declaration so it stays out of the catalog and gets pruned.
-  const existingRow = getInstalledPlugin(args.input.db, folderId);
-  const existingRowDigest = existingRow ? getBundledContentDigest(args.input.db, folderId) : null;
-  const existingRowFingerprint = existingRow ? getBundledTreeFingerprint(args.input.db, folderId) : null;
+  // Folder names are not always the manifest id (e.g. design-systems/agentic
+  // registers as `design-system-agentic`), so key the lookup on the bundled
+  // source folder stored in `fs_path` instead of the folder basename.
+  const existingRowRaw = args.input.db
+    .prepare(`SELECT * FROM installed_plugins WHERE source_kind = 'bundled' AND fs_path = ? LIMIT 1`)
+    .get(args.folder) as Parameters<typeof rowToInstalledPlugin>[0] | undefined;
+  const existingRow = existingRowRaw ? rowToInstalledPlugin(existingRowRaw) : null;
+  const existingRowDigest = existingRow ? getBundledContentDigest(args.input.db, existingRow.id) : null;
+  const existingRowFingerprint = existingRow ? getBundledTreeFingerprint(args.input.db, existingRow.id) : null;
   if (existingRow && existingRow.sourceKind === 'bundled' && existingRowDigest != null) {
     if (existingRowFingerprint === args.treeFingerprint) {
       const strategy = inspectBundledStrategyProvenanceV2(existingRow);

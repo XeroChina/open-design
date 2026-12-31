@@ -398,6 +398,24 @@ describe('registerBundledPlugins', () => {
     }
   });
 
+  it('matches the unchanged fingerprint by bundled folder when the manifest id differs from the folder name', async () => {
+    const folder = path.join(tmpRoot, 'design-systems', 'agentic');
+    await mkdir(folder, { recursive: true });
+    await writeFile(path.join(folder, 'open-design.json'), SAMPLE_MANIFEST('design-system-agentic'));
+    await writeFile(path.join(folder, 'SKILL.md'), SAMPLE_SKILL('design-system-agentic'));
+
+    await registerBundledPlugins({ db, bundledRoot: tmpRoot, appVersion: '1.0.0' });
+
+    const readFileSpy = vi.spyOn(fs.promises, 'readFile');
+    try {
+      const second = await registerBundledPlugins({ db, bundledRoot: tmpRoot, appVersion: '1.0.0' });
+      expect(second.registered.map((r) => r.id)).toEqual(['design-system-agentic']);
+      expect(readFileSpy).not.toHaveBeenCalled();
+    } finally {
+      readFileSpy.mockRestore();
+    }
+  });
+
   it('recomputes the digest when the app version changes even if files are untouched', async () => {
     const folder = path.join(tmpRoot, 'atoms', 'versioned');
     await mkdir(folder, { recursive: true });
